@@ -29,20 +29,35 @@ when the judge prompt and persona answers exist.
 
 CPU is only for development. These times would break the 20 s limit, the T4 numbers are what matter.
 
-## T4 (Kaggle) - to do
+## T4 (Google Colab, 1x T4, all layers on GPU)
 
-In a Kaggle notebook with a T4 and internet on:
+Colab with a T4 runtime. llama-cpp-python built there with
+`CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=75"` (takes ~50 min on Colab's CPUs).
+Then `sh scripts/get_model.sh` and
+`CUDA_VISIBLE_DEVICES=0 python scripts/bench_llm.py MODEL --gpu-layers -1`, with
+`nvidia-smi -lms 500` running alongside for peak VRAM.
 
-```
-!CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=75" pip install llama-cpp-python==0.3.38
-!git clone <this repo> ai && cd ai && sh scripts/get_model.sh
-!cd ai && python scripts/bench_llm.py models/Qwen3-4B-Q4_K_M.gguf --gpu-layers -1
-!cd ai && curl -fL -o models/q7.gguf https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/13fb94bfda8c8cf22497dc57b78f391a9acb426a/qwen2.5-coder-7b-instruct-q4_k_m.gguf
-!cd ai && python scripts/bench_llm.py models/q7.gguf --gpu-layers -1
-!nvidia-smi --query-gpu=memory.used --format=csv
-```
+| Model | Load s | Prompt tok/s | Gen tok/s | Output tokens | s per call | Peak VRAM | Peak RAM | Same x3 | Level |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen3-4B | 2.2 | 1036 | 55.3 | ~200 | 12.8 | 4.2 GB | 2.7 GB | yes | 3 |
+| Qwen2.5-Coder-7B | 21.7 | 806 | 45.1 | ~104 | 7.4 | 5.3 GB | 4.8 GB | yes | 1 |
 
-| Model | Load s | Prompt tok/s | Gen tok/s | s per call | VRAM |
-| --- | --- | --- | --- | --- | --- |
-| Qwen3-4B | | | | | |
-| Qwen2.5-Coder-7B | | | | | |
+- Both fit easily: 4-5 GB of the 16 GB VRAM.
+- The levels and key points are the same as on CPU, so the quality result holds on the GPU.
+- **Choice confirmed: Qwen3-4B.** The 7B is faster per call only because it wrote half as many
+  tokens, and it again under-scored the genuine author.
+
+### Problem found: time per call is mostly not the GPU
+
+From the counters, the GPU work for Qwen3-4B is about 0.4 s (prompt) + 3.6 s (200 tokens) = ~4 s,
+but a call takes 12.8 s. The 7B shows the same gap: ~2.8 s of GPU work, 7.4 s per call.
+Both come out to about 44 ms extra per output token, so the cost is per token on the CPU side,
+most likely the JSON-schema grammar being checked against the whole ~151k-token vocabulary
+(both models share the Qwen vocabulary), plus llama-cpp-python's Python sampling loop.
+
+12.8 s is inside the 20 s limit but too close (target for `record` is under 8 s, and real
+prompts will be longer). To do when the judge is built (day 10) and in the efficiency pass (day 18):
+
+- keep judge output short (short key point strings, one-sentence assessment, cap lengths in the schema)
+- try a cheaper sampling path (greedy pick first, grammar check only that token) and measure
+- re-run this benchmark after each change
