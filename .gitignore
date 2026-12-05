@@ -1,0 +1,19 @@
+# Hackathon problem statement - private, never commit
+AI Interviewer Problem Statement.pdf
+*Problem Statement*.pdf
+
+# my working plan - private, never commit
+AI_Interviewer_Plan.pdf
+*Plan*.pdf
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# model files are downloaded, not committed
+models/
+*.gguf
+
+# harness run outputs
+runs/

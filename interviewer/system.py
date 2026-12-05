@@ -1,0 +1,102 @@
+"""The seven harness methods.
+
+For now this is only a skeleton that returns valid replies. The evidence
+engine, judge and report rules get plugged in here over the next days.
+"""
+
+MAX_QUESTIONS = 10
+AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
+
+# placeholder questions until the planner exists (one per area)
+PLACEHOLDER_QUESTIONS = {
+    "understanding": "What does {project} do, and how does it work?",
+    "ownership": "Which part of {project} did you write yourself?",
+    "design_reasoning": "Why did you build {project} the way you did?",
+    "job_fit": "Which requirement of this job does {project} show best?",
+}
+
+
+class Interviewer:
+
+    def __init__(self):
+        self.mode = "copilot"
+        self.projects = []
+        self.turns = []
+        self.current_question = None
+
+    def start(self, resume, repos, job_description, build_results, mode):
+        self.mode = mode
+        builds = {b["repo"]: b for b in build_results}
+
+        brief_projects = []
+        for repo in repos:
+            build = builds.get(repo["name"])
+            status = build["status"] if build else "unknown"
+            self.projects.append({"name": repo["name"], "repo": repo["name"]})
+            brief_projects.append({
+                "name": repo["name"],
+                "repo": repo["name"],
+                "overview": "Not analysed yet.",
+                "relevance": "Not compared with the job description yet.",
+                "build_status": status,
+                "claims": [],
+                "statements": [],
+            })
+
+        return {
+            "summary": "Skeleton system: %d repositories received, nothing is analysed yet."
+            % len(repos),
+            "projects": brief_projects,
+            "plan": [{"area": a, "focus": "To be planned from the evidence."} for a in AREAS],
+        }
+
+    def suggest(self):
+        n = len(self.turns)
+        if n >= MAX_QUESTIONS:
+            return {"question": None, "reason": "Question limit reached."}
+        if self.mode == "ai_only" and n >= len(AREAS):
+            return {"question": None, "reason": "Every area got one question."}
+
+        area = AREAS[n % len(AREAS)]
+        project = self.projects[n % len(self.projects)]["name"] if self.projects else "your project"
+        return {
+            "question": PLACEHOLDER_QUESTIONS[area].format(project=project),
+            "reason": "Placeholder question for the %s area." % area,
+            "area": area,
+        }
+
+    def asked(self, question):
+        self.current_question = question
+        return {}
+
+    def record(self, candidate_answer):
+        self.turns.append({"question": self.current_question, "answer": candidate_answer})
+        self.current_question = None
+        return {
+            "assessment": "Answer recorded for turn %d, not judged yet." % len(self.turns),
+            "follow_up": None,
+        }
+
+    def notes(self):
+        unclear = [{"text": "Turn %d is not judged yet." % (i + 1), "evidence": []}
+                   for i in range(len(self.turns))]
+        return {"verified": [], "contradicted": [], "unclear": unclear}
+
+    def report(self):
+        no_level = {"level": None, "evidence": []}
+        return {
+            "verdict": "Inconclusive",
+            "evidence": [],
+            "summary": "Skeleton system: nothing is judged yet, so every level is null "
+            "(not assessed).",
+            "projects": [dict(p, verdict="Inconclusive", evidence=[]) for p in self.projects],
+            "skills": {area: dict(no_level) for area in AREAS if area != "job_fit"},
+            "job_fit": [],
+            "heuristics": [],
+        }
+
+    def rank(self, job_description, reports):
+        # keep the given order for now, sorted by id so it is stable
+        ordered = sorted(reports, key=lambda r: r["candidate"])
+        return {"ranking": [{"candidate": r["candidate"], "reason": "Not ranked yet."}
+                            for r in ordered]}
