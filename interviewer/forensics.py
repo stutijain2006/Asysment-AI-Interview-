@@ -10,7 +10,7 @@ the same repo always gives the same output.
 
 from statistics import median
 
-from . import gitrepo
+from . import attribution, gitrepo, injection, late
 from .heuristics import (BULK_MIN_LINES, BULK_MIN_SHARE, COMMITTED_LATE_DAYS,
                          FIX_SUBJECT, REVERT_BODY, REVERT_SUBJECT, is_generated)
 
@@ -252,5 +252,11 @@ def analyse(path, name):
             "languages": dict(sorted(langs.items(), key=lambda kv: (-kv[1], kv[0]))),
             "list": files,
         },
+        "attribution": {
+            "removed": attribution.scan_history(path, commits, stats, ids),
+            "license_holders": attribution.license_holders(path, files, commits),
+        },
+        "late": late.scan(path, commits, stats),
+        "injection": injection.scan_repo(path, files, commits),
         "commits": rows,
     }

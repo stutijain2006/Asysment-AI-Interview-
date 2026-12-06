@@ -38,7 +38,8 @@ def main():
         sys.exit("no bundles found under %s" % args.candidates)
 
     header = ("candidate", "repo", "commits", "authors", "top share", "largest commit",
-              "first commit", "bulk", "span days", "reverts", "fixes", "secs")
+              "first commit", "bulk", "span days", "reverts", "fixes",
+              "attribution removed", "foreign licence", "late tail", "injection", "secs")
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         for bundle in bundles:
@@ -64,7 +65,10 @@ def main():
                 "%d (%.0f%%)" % (b["largest_commit"]["added"], 100 * b["largest_commit"]["share"]),
                 "%d (%.0f%%)" % (b["first_commit"]["added"], 100 * b["first_commit"]["share"]),
                 len(b["bulk_commits"]), facts["timing"]["span_days"],
-                len(facts["reverts"]), len(facts["fixes"]), "%.2f" % secs,
+                len(facts["reverts"]), len(facts["fixes"]),
+                len(facts["attribution"]["removed"]), len(facts["attribution"]["license_holders"]),
+                "%d%s" % (len(facts["late"]["tail"]), " cosmetic" if facts["late"]["tail_cosmetic"] else ""),
+                len(facts["injection"]), "%.2f" % secs,
             ))
 
     print("| " + " | ".join(header) + " |")
