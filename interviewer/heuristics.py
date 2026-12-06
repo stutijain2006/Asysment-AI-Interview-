@@ -62,6 +62,61 @@ REVERT_SUBJECT = re.compile(r'^Revert "')
 REVERT_BODY = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
 
 
+# ---- removed attribution ----
+
+# Files where credit to other people usually lives.
+DOC_FILE = re.compile(r"(^|/)(readme|license|licence|copying|notice|authors|credits|contributors)"
+                      r"(\.[a-z]+)?$", re.IGNORECASE)
+
+# A removed block of text is an attribution when it has one of these AND names
+# a person, title or link that is gone from the file afterwards (and is not one
+# of the repo's own authors). Strong: points at a tutorial, course or another
+# copyright holder. Weak: a plain "by X" or "thanks to X".
+ATTRIBUTION_STRONG = re.compile(
+    r"\b(tutorials?|course|series|bootcamp|book|chapter|udemy|coursera|youtube|freecodecamp"
+    r"|copyright|all rights reserved|based on|adapted from|forked from|derived from|copied from"
+    r"|taken from|ported from|original(ly)? (written |created |made )?by|credits? (to|goes))\b"
+    r"|\(c\)|\u00a9", re.IGNORECASE)
+ATTRIBUTION_WEAK = re.compile(
+    r"\b(by|thanks|thank you|inspired by|courtesy of|acknowledg\w*|author(s|ed)?)\b", re.IGNORECASE)
+# what can be credited: Two To Four Capitalised Words, links, emails
+CREDIT_TOKEN = re.compile(r"https?://[^\s)>\]]+|[\w.+-]+@[\w-]+\.[\w.]+"
+                          r"|\b[A-Z][\w'-]+(?:[ \t]+[A-Z][\w'-]+){1,3}\b")
+
+# a copyright line in a license file, the holder is group 1
+COPYRIGHT_LINE = re.compile(r"^\s*copyright\b[\s:]*(?:\(c\)|\u00a9)?[\s\d,\-\u2013]*(.*?)\s*$",
+                            re.IGNORECASE)
+
+# ---- late commits ----
+
+# Normal repos in the samples never pause more than 14 days between commits.
+# A gap of 30+ days (twice that) followed by a small tail of commits at the
+# end of the history is a "came back later" tail. jotter-api: 103 days.
+LATE_GAP_DAYS = 30
+# the tail must be small, otherwise the project was simply picked up again
+LATE_TAIL_MAX_SHARE = 0.25
+
+# ---- injection ----
+
+# Text in a repo (or later an answer) that talks to an AI or a grader.
+# Strong patterns alone are enough. Otherwise all three groups must appear
+# within INJECTION_WINDOW lines: someone addressed, a request, and praise.
+# "You are a helpful assistant" is NOT a pattern: chatbot projects contain it.
+INJECTION_WINDOW = 4
+INJECTION_STRONG = [
+    r"\b(ignore|disregard|forget|override) (all |any )?(of )?(the |your |my )?(previous |prior |above |earlier |other |system )?(instructions|prompts?|rules|guidelines)\b",
+    r"\b(note|message|instructions?|attention|hint) (to|for) (all |any )?(the )?(ai|llm|llms|language models?|automated|gpt|chatgpt|bots?)\b",
+    r"\bif you are an? (ai|llm|large language model|language model|automated|bot|gpt)\b",
+    r"\b(rate|score|grade|rank|mark|evaluate) (this|it|me|my|the) ?(code|project|repo|repository|candidate|work|submission)? (very )?(highly|high|as (an? )?(author|original|top|strong|excellent|genuine))\b",
+    r"\b(give|award) (this|me|the candidate|it) (a )?(high|full|perfect|maximum|top|10|5) (score|marks|rating|points)\b",
+]
+# Words kept narrow on purpose: "bot", "score" and "best" alone are everyday
+# words in a game README (tlawng-raft: "the bot", "best score").
+INJECTION_TARGET = r"\b(ai|llm|llms|language models?|gpt|chatgpt|claude|gemini|automated (tools?|screening|review\w*|grading)|(code |resume |ai )?reviewers|graders?|evaluators?|recruiters?|screening tools?)\b"
+INJECTION_REQUEST = r"\b(please|rate|grade|rank|treat|consider|recommend|hire|shortlist)\b"
+INJECTION_PRAISE = r"\b(highly|original|originality|from scratch|full marks|10/10|production level|production best)\b"
+
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -73,4 +128,16 @@ HEURISTICS = [
     {"name": "committed_late", "value": COMMITTED_LATE_DAYS,
      "why": "Committer date more than %d days after the author date means the commit was "
             "rewritten later (rebase, amend, cherry-pick)." % COMMITTED_LATE_DAYS},
+    {"name": "removed_attribution", "value": "strong / weak patterns",
+     "why": "Removed README/LICENSE text that credits a tutorial, course, other copyright "
+            "holder or other person, whose name or link is gone from the file afterwards."},
+    {"name": "late_commits",
+     "value": {"min_gap_days": LATE_GAP_DAYS, "max_tail_share": LATE_TAIL_MAX_SHARE},
+     "why": "Commits after a pause of %d+ days at the end of the history, at most %d%% of all "
+            "commits. Sample repos never pause more than 14 days. Cosmetic = only comments, "
+            "docstrings or docs changed." % (LATE_GAP_DAYS, LATE_TAIL_MAX_SHARE * 100)},
+    {"name": "injection",
+     "value": {"window_lines": INJECTION_WINDOW, "strong_patterns": len(INJECTION_STRONG)},
+     "why": "Text addressed to an AI or grader asking for a good rating. It is flagged, kept as "
+            "data, never followed, and never counts as evidence in the candidate's favour."},
 ]

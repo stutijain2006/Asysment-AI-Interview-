@@ -79,6 +79,47 @@ def read_objects(path, shas):
     return objects
 
 
+def read_revs(path, revs):
+    """Content of "<commit>:<file>" style revisions, in order. None where it does not exist."""
+    wanted = [r for r in revs if "\n" not in r]
+    if not wanted:
+        return [None] * len(revs)
+    out = run(path, ["cat-file", "--batch"], stdin=("\n".join(wanted) + "\n").encode("utf-8"))
+    found = []
+    pos = 0
+    for _ in wanted:
+        end = out.index(b"\n", pos)
+        header = out[pos:end]
+        pos = end + 1
+        parts = header.rsplit(b" ", 2)
+        if len(parts) == 3 and parts[1] == b"blob" and parts[2].isdigit():
+            size = int(parts[2])
+            found.append(out[pos:pos + size])
+            pos += size + 1
+        else:                       # "<rev> missing", or not a blob
+            found.append(None)
+    it = iter(found)
+    return [None if "\n" in r else next(it) for r in revs]
+
+
+def blame_commits(path, file, start, end):
+    """Full hashes of the commits that last changed lines start..end of a file at HEAD."""
+    out = run(path, ["blame", "--porcelain", "-L", "%d,%d" % (start, end), "HEAD", "--", file])
+    shas = []
+    for line in out.decode("utf-8", "replace").split("\n"):
+        m = re.match(r"^([0-9a-f]{40}) \d+ \d+", line)
+        if m and m.group(1) not in shas:
+            shas.append(m.group(1))
+    return sorted(shas)
+
+
+def text_lines(data):
+    """Blob bytes -> list of lines (no line ends). None stays None."""
+    if data is None:
+        return None
+    return data.decode("utf-8", "replace").splitlines()
+
+
 # ---- commits ----
 
 _IDENT = re.compile(rb"^(.*?) ?<([^<>]*)> (-?\d+) ([+-]\d{4})$")
