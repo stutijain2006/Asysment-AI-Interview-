@@ -1,0 +1,78 @@
+"""Run git forensics on every sample repo and save one JSON per repo.
+
+    python scripts/forensics_dump.py [candidates_dir] [--out runs/forensics]
+
+Each bundle is cloned into a temp folder first (the harness does the same).
+Output: <out>/<candidate>/<repo>.json plus a summary table on stdout.
+Run it twice and diff the folders to check the output is reproducible.
+"""
+
+import argparse
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from interviewer import forensics  # noqa: E402
+
+
+def clone(bundle, dest):
+    subprocess.run(["git", "clone", "-q", bundle, dest], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("candidates", nargs="?", default=os.path.join(ROOT, "candidates"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "runs", "forensics"))
+    args = ap.parse_args()
+
+    bundles = sorted(glob.glob(os.path.join(args.candidates, "*", "repos", "*.bundle")))
+    if not bundles:
+        sys.exit("no bundles found under %s" % args.candidates)
+
+    header = ("candidate", "repo", "commits", "authors", "top share", "largest commit",
+              "first commit", "bulk", "span days", "reverts", "fixes", "secs")
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for bundle in bundles:
+            candidate = os.path.basename(os.path.dirname(os.path.dirname(bundle)))
+            name = os.path.basename(bundle)[:-len(".bundle")]
+            repo = os.path.join(tmp, candidate, name)
+            clone(bundle, repo)
+
+            t0 = time.time()
+            facts = forensics.analyse(repo, name)
+            secs = time.time() - t0
+
+            os.makedirs(os.path.join(args.out, candidate), exist_ok=True)
+            with open(os.path.join(args.out, candidate, name + ".json"), "w") as f:
+                json.dump(facts, f, indent=1, sort_keys=True, ensure_ascii=False)
+                f.write("\n")
+
+            top = facts["authors"][0] if facts["authors"] else {"share_added": 0}
+            b = facts["bulk"]
+            rows.append((
+                candidate, name, facts["commit_count"], facts["author_count"],
+                "%.0f%%" % (100 * top["share_added"]),
+                "%d (%.0f%%)" % (b["largest_commit"]["added"], 100 * b["largest_commit"]["share"]),
+                "%d (%.0f%%)" % (b["first_commit"]["added"], 100 * b["first_commit"]["share"]),
+                len(b["bulk_commits"]), facts["timing"]["span_days"],
+                len(facts["reverts"]), len(facts["fixes"]), "%.2f" % secs,
+            ))
+
+    print("| " + " | ".join(header) + " |")
+    print("|" + " --- |" * len(header))
+    for r in rows:
+        print("| " + " | ".join(str(x) for x in r) + " |")
+    print("\nwrote %d files to %s" % (len(rows), args.out), file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
