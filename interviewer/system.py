@@ -4,6 +4,11 @@ For now this is only a skeleton that returns valid replies. The evidence
 engine, judge and report rules get plugged in here over the next days.
 """
 
+import sys
+import time
+
+from . import forensics
+
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
 
@@ -16,6 +21,27 @@ PLACEHOLDER_QUESTIONS = {
 }
 
 
+NOT_CODE = ("Markdown", "JSON", "YAML", "TOML", "Other")
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def history_line(facts):
+    """One plain sentence about the history, until the brief writer exists."""
+    if facts is None:
+        return "The history of this repository could not be read."
+    t = facts["timing"]
+    code = {lang: n for lang, n in facts["files"]["languages"].items() if lang not in NOT_CODE}
+    total = sum(code.values())
+    langs = [lang for lang, n in code.items() if n >= 0.25 * total]  # already sorted by lines
+    return "%d commits by %d author%s between %s and %s%s." % (
+        facts["commit_count"], facts["author_count"], "" if facts["author_count"] == 1 else "s",
+        (t["first"] or "?")[:10], (t["last"] or "?")[:10],
+        "; mostly " + ", ".join(langs[:2]) if langs else "")
+
+
 class Interviewer:
 
     def __init__(self):
@@ -23,10 +49,19 @@ class Interviewer:
         self.projects = []
         self.turns = []
         self.current_question = None
+        self.forensics = {}
 
     def start(self, resume, repos, job_description, build_results, mode):
         self.mode = mode
         builds = {b["repo"]: b for b in build_results}
+
+        for repo in repos:
+            t0 = time.time()
+            try:
+                self.forensics[repo["name"]] = forensics.analyse(repo["path"], repo["name"])
+            except Exception as exc:  # one unreadable repo must not stop the interview
+                log("forensics failed for %s: %s" % (repo["name"], exc))
+            log("forensics %s: %.2f s" % (repo["name"], time.time() - t0))
 
         brief_projects = []
         for repo in repos:
@@ -36,7 +71,7 @@ class Interviewer:
             brief_projects.append({
                 "name": repo["name"],
                 "repo": repo["name"],
-                "overview": "Not analysed yet.",
+                "overview": history_line(self.forensics.get(repo["name"])),
                 "relevance": "Not compared with the job description yet.",
                 "build_status": status,
                 "claims": [],

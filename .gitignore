@@ -17,3 +17,6 @@ models/
 
 # harness run outputs
 runs/
+
+# built wheels (the CUDA llama-cpp-python wheel is ~650 MB)
+*.whl
