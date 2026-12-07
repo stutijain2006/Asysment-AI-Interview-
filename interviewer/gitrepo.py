@@ -119,6 +119,21 @@ def blame_commits(path, file, start, end):
     return sorted(shas)
 
 
+def blame_lines(path, file):
+    """The commit that last changed each line of a file at HEAD: [sha, ...], index 0 = line 1.
+
+    Whitespace-only changes are not counted (-w), so reindenting code does not
+    move it to another author.
+    """
+    out = run(path, ["blame", "--porcelain", "-w", "HEAD", "--", file])
+    owners = {}
+    for line in out.decode("utf-8", "replace").split("\n"):
+        m = re.match(r"^([0-9a-f]{40}) \d+ (\d+)", line)
+        if m:
+            owners[int(m.group(2))] = m.group(1)
+    return [owners.get(i) for i in range(1, max(owners, default=0) + 1)]
+
+
 def text_lines(data):
     """Blob bytes -> list of lines (no line ends). None stays None."""
     if data is None:

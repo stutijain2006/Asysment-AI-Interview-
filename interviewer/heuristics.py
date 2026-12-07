@@ -193,6 +193,157 @@ TEST_SUMMARY = [
 ]
 
 
+# ---- resume ----
+
+# Section headings that hold projects. Experience entries are jobs, not repos.
+PROJECT_SECTIONS = ("project", "portfolio", "open source", "personal work")
+# Headings written in normal case ("Projects:") are only taken when they are one of these.
+SECTION_WORDS = {
+    "education", "skills", "technical skills", "projects", "personal projects", "academic projects",
+    "experience", "work experience", "internships", "achievements", "activities", "awards",
+    "certifications", "publications", "summary", "objective", "interests", "languages",
+    "open source", "portfolio", "positions of responsibility", "extracurricular activities",
+}
+# A bullet is split into clauses at "; ", at a sentence end, and at "and" / ", and"
+# right before one of these verbs ("Wrote 61 tests and added a Markdown export").
+CLAUSE_VERBS = (
+    "added", "built", "created", "designed", "developed", "deployed", "implemented", "made",
+    "packaged", "secured", "wrote", "found", "fixed", "used", "integrated", "optimi[sz]ed",
+    "reduced", "improved", "cut", "tested", "benchmarked", "migrated", "set up", "automated",
+    "trained", "led", "wrote", "documented", "refactored", "replaced", "ported", "published",
+)
+
+
+# ---- claim checking ----
+
+# Technologies a resume names, how a claim mentions them, and how the repo shows
+# them: a code/config pattern (never matched in docs, TODO lines or flagged
+# injection text) and file names. "absent" says whether a repo with no trace of
+# it at all, now or in its history, contradicts the claim. It is False where the
+# repo cannot show it (a cloud account, a concept) or the pattern is too loose.
+# (name, claim pattern, code pattern, file globs, absent)
+TECH = [
+    ("Redis", r"\bredis\b", r"\bredis\b|\bioredis\b|\bjedis\b", (), True),
+    ("PostgreSQL", r"\bpostgres(?:ql)?\b", r"postgres|psycopg|asyncpg|\blibpq\b", (), True),
+    ("MySQL", r"\bmysql\b|\bmariadb\b", r"mysql|mariadb", (), True),
+    ("MongoDB", r"\bmongo(?:db)?\b", r"\bmongo", (), True),
+    ("SQLite", r"\bsqlite3?\b", r"sqlite", ("*.db", "*.sqlite", "*.sqlite3"), True),
+    ("JWT", r"\bjwts?\b|json web tokens?", r"\bjwt\b|jsonwebtoken|\bjose\b", (), True),
+    ("OAuth", r"\boauth ?2?\b", r"oauth", (), True),
+    ("Docker", r"\bdocker(?:i[sz]ed|file)?\b|\bcontaineri[sz]ed\b", r"^\s*FROM\s+\S+",
+     ("Dockerfile", "*/Dockerfile", "*.dockerfile", "docker-compose.y*ml", "compose.y*ml"), True),
+    ("Kubernetes", r"\bkubernetes\b|\bk8s\b|\bhelm\b",
+     r"^\s*kind:\s*(?:Deployment|Service|Pod|StatefulSet|Ingress|ConfigMap|CronJob|Job)\b|\bkubectl\b",
+     ("k8s/*", "*/k8s/*", "kubernetes/*", "helm/*", "Chart.yaml", "*/Chart.yaml"), True),
+    ("Terraform", r"\bterraform\b", r"^\s*(?:resource|provider|module) \"", ("*.tf",), True),
+    ("CI", r"\bci(?:/cd)?\b|\bgithub actions\b|\bgitlab ci\b|\bjenkins\b", r"",
+     (".github/workflows/*", ".gitlab-ci.yml", "Jenkinsfile", ".circleci/*", ".travis.yml"), True),
+    ("Kafka", r"\bkafka\b", r"kafka", (), True),
+    ("RabbitMQ", r"\brabbitmq\b|\bamqp\b", r"rabbitmq|amqp|pika", (), True),
+    ("Celery", r"\bcelery\b", r"celery", (), True),
+    ("Nginx", r"\bnginx\b", r"nginx", ("nginx.conf", "*/nginx.conf"), True),
+    ("GraphQL", r"\bgraphql\b", r"graphql", ("*.graphql", "*.gql"), True),
+    ("gRPC", r"\bgrpc\b", r"grpc", ("*.proto",), True),
+    ("WebSocket", r"\bweb ?sockets?\b|\bsocket\.io\b", r"websocket|socket\.io|\bws://|\bwss://", (), True),
+    ("AWS", r"\baws\b|amazon web services|\bec2\b|\bs3\b|\blambda\b", r"boto3|aws-sdk|@aws-sdk", (), False),
+    ("Flask", r"\bflask\b", r"\bflask\b", (), True),
+    ("Django", r"\bdjango\b", r"\bdjango\b", (), True),
+    ("FastAPI", r"\bfastapi\b", r"\bfastapi\b", (), True),
+    ("Express", r"\bexpress(?:\.js|js)?\b(?! (?:delivery|checkout))", r"require\(['\"]express['\"]\)|from ['\"]express['\"]|\"express\":", (), False),
+    ("React", r"\breact(?:\.js|js)?\b", r"\breact\b", (), True),
+    ("Vue", r"\bvue(?:\.js|js)?\b", r"\bvue\b", ("*.vue",), True),
+    ("Angular", r"\bangular\b", r"@angular", (), True),
+    ("Spring", r"\bspring(?: boot)?\b", r"springframework", (), True),
+    ("TensorFlow", r"\btensorflow\b|\bkeras\b", r"tensorflow|keras", (), True),
+    ("PyTorch", r"\bpytorch\b|\btorch\b", r"\btorch\b", (), True),
+    ("scikit-learn", r"\bscikit[- ]learn\b|\bsklearn\b", r"sklearn", (), True),
+    ("pandas", r"\bpandas\b", r"\bpandas\b", (), True),
+    ("NumPy", r"\bnumpy\b", r"\bnumpy\b", (), True),
+    ("JUnit", r"\bjunit\b", r"org\.junit|junit", (), True),
+    ("pytest", r"\bpytest\b", r"\bpytest\b|^def test_", ("conftest.py", "*/conftest.py", "pytest.ini"), True),
+    ("unittest", r"\bunittest\b", r"\bunittest\b", (), True),
+    ("Jest", r"\bjest\b", r"\bjest\b", ("jest.config.*",), True),
+    ("Mocha", r"\bmocha\b", r"\bmocha\b", (".mocharc*",), True),
+    ("Node.js test runner", r"node(?:\.js)? test runner|\bnode:test\b", r"node:test|node --test", (), True),
+    ("argparse", r"\bargparse\b", r"\bargparse\b", (), True),
+    ("http.server", r"\bhttp\.server\b", r"http\.server|BaseHTTPRequestHandler", (), True),
+    ("Node.js", r"\bnode(?:\.js|js)\b|(?<![\w-])node(?![\w-])", r"", ("package.json", "*.js", "*.mjs", "*/package.json"), False),
+    ("Python", r"\bpython\b", r"", ("*.py",), True),
+    ("Java", r"\bjava\b(?!script)", r"", ("*.java",), True),
+    ("JavaScript", r"\bjavascript\b|\bvanilla js\b", r"", ("*.js", "*.mjs", "*.jsx"), True),
+    ("TypeScript", r"\btypescript\b", r"", ("*.ts", "*.tsx"), True),
+    ("C++", r"\bc\+\+", r"", ("*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh"), True),
+    ("Rust", r"\brust\b", r"", ("*.rs",), True),
+    ("Go", r"\bgolang\b", r"", ("*.go",), True),
+]
+
+# A technology is "negated" in a claim when one of these words is within
+# NEGATION_WINDOW words of it ("external jars such as JUnit were not allowed",
+# "with no web framework"). Then it must be absent, not present.
+NEGATION = r"\b(?:no|not|without|instead of|rather than|never|avoid(?:ed|ing)?|zero)\b"
+NEGATION_WINDOW = 6
+
+# Claims that the project uses no outside code. Checked against the dependency
+# files and the imports, not against the README.
+NO_DEPENDENCIES = re.compile(
+    r"\b(?:no|without|zero)\s+(?:external\s+|outside\s+|third[- ]party\s+|web\s+)?"
+    r"(?:libraries|libs?|dependencies|frameworks?|packages|jars)\b"
+    r"|\bstandard library only\b|\bonly (?:the )?standard library\b|\bstdlib only\b"
+    r"|\bplain (?:java|javascript|js|python)\b|\bvanilla (?:js|javascript)\b", re.IGNORECASE)
+
+# Words that claim the whole of a project, or that it was the candidate's own
+# idea. In a team repo the first need most of the lines; the second clash with
+# removed credit to someone else.
+SCOPE_WORDS = re.compile(
+    r"\b(?:complete|entire|whole|all of the|sole(?:ly)?|single-?handedly|alone|by myself|on my own"
+    r"|end[- ]to[- ]end|full[- ]stack|every (?:part|module|feature))\b", re.IGNORECASE)
+ORIGIN_WORDS = re.compile(
+    r"\b(?:from scratch|myself|my own|designed|invented|original|on my own|independently|came up with)\b",
+    re.IGNORECASE)
+# "fixed" only as a verb: "fixed a bug", "found and fixed", not "a fixed timestep"
+FIX_WORDS = re.compile(
+    r"\bfix(?:ed|es)?\s+(?:a|an|the|two|three|several|many|multiple|some|\d+|bugs?|issues?|crash\w*|leaks?"
+    r"|races?|hangs?)\b|\bdebugg?ed\b|\bresolved\b|\bpatched\b"
+    r"|\bfound (?:and \w+ )?(?:a |the )?(?:bug|leak|crash|race|hang|overflow)", re.IGNORECASE)
+
+# "N tests", "N unit and API tests", "covered by N unit tests"
+TEST_COUNT = re.compile(r"\b(\d[\d,]*)\s+(?:[\w.-]+\s+){0,3}?tests?\b", re.IGNORECASE)
+COVERAGE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%\s+(?:[\w-]+\s+){0,3}?coverage|coverage\s+(?:of\s+)?(\d{1,3}(?:\.\d+)?)\s*%",
+                      re.IGNORECASE)
+COVERAGE_TOOL = r"\bcoverage\b|--coverage|pytest-cov|\bnyc\b|\bc8\b|istanbul|jacoco|\bgcov\b|\blcov\b|test-coverage"
+COVERAGE_MEASURED = r"(?:TOTAL|All files|[Cc]overage|lines)\b[^\n]*?(\d{1,3}(?:\.\d+)?)\s*%"
+# "over three months", "in 2 weeks", "for six months"
+DURATION = re.compile(r"\b(?:over|in|for|across|during)\s+(?:about\s+|around\s+|nearly\s+)?"
+                      r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a)\s+"
+                      r"(day|week|month|year)s?\b", re.IGNORECASE)
+
+# Lines that say something is NOT done: unchecked boxes, TODO markers, plans,
+# and every line under a heading about plans ("What is next", "Roadmap").
+TODO_LINE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s*\[ \]|\b(?:TODO|FIXME|XXX)\b|\bnot (?:yet )?"
+                       r"(?:implemented|started|done|supported|added|finished|working)\b"
+                       r"|\b(?:planned|coming soon|want to add|will add|would like to add|wishlist|roadmap)\b",
+                       re.IGNORECASE)
+TODO_HEADING = re.compile(r"^\s*#{1,6}\s+.*\b(?:todo|to do|roadmap|next|planned|plans|future|wishlist"
+                          r"|not done|ideas)\b", re.IGNORECASE)
+
+# keyword match: share of a claim's content words found in the code, and the least number
+KEYWORD_MIN_SHARE = 0.6
+KEYWORD_MIN_TERMS = 2
+# ownership in a repo with more than one author, by lines added to the files the
+# claim is about: at least OWN_SUPPORT is the candidate's part; below
+# OWN_CONTRADICT it is someone else's. In between it is shared and only noted.
+# campus-eats: the candidate's own areas (search, notifications) are 85-100%
+# theirs, the wallet and order areas 0-7%.
+OWN_SUPPORT = 0.5
+OWN_CONTRADICT = 0.2
+# "complete", "entire", "by myself" need this share of all lines in the repo
+SCOPE_MIN_SHARE = 0.8
+# a claimed duration is contradicted when the history spans less than this part of it
+DURATION_MIN_SHARE = 0.25
+# commits may be up to this many days outside the project dates on the resume
+DATE_SLACK_DAYS = 31
+
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -221,4 +372,34 @@ HEURISTICS = [
             ".gitignore, wrong case, deleted, never committed) is a packaging slip, not missing "
             "work. Environment problems are not the candidate's code. Only errors at a line of "
             "the repo or failing tests are blamed on the code."},
+    {"name": "claim_tech", "value": len(TECH),
+     "why": "A named technology is verified by code or config that uses it (never by the README). "
+            "Listed only in a TODO or plans section, it is contradicted. Absent from every file "
+            "and from the whole history, it is contradicted only for tools a repo would have to "
+            "contain (a database client, a manifest), not for cloud accounts or concepts."},
+    {"name": "claim_keywords",
+     "value": {"min_share": KEYWORD_MIN_SHARE, "min_terms": KEYWORD_MIN_TERMS},
+     "why": "A claim with no specific check is supported when at least %d%% (and at least %d) of "
+            "its content words occur in the code. Weak support: it shows the feature exists, not "
+            "who wrote it." % (KEYWORD_MIN_SHARE * 100, KEYWORD_MIN_TERMS)},
+    {"name": "claim_ownership",
+     "value": {"support": OWN_SUPPORT, "contradict": OWN_CONTRADICT, "scope": SCOPE_MIN_SHARE},
+     "why": "In a team repo a claim is checked against who added the lines of the files it is "
+            "about: %d%%+ by the candidate supports it, under %d%% contradicts it. Words like "
+            "'complete' or 'by myself' need %d%% of all lines. Used only when the candidate's git "
+            "identity is found; otherwise ownership is not judged from the history."
+            % (OWN_SUPPORT * 100, OWN_CONTRADICT * 100, SCOPE_MIN_SHARE * 100)},
+    {"name": "claim_counts", "value": "tests: build log, else test definitions",
+     "why": "A test count is verified when the build ran at least that many tests and "
+            "contradicted when it ran fewer. Counting test functions in the code is only a note, "
+            "never a contradiction (parametrised and generated tests make it inexact)."},
+    {"name": "claim_dates",
+     "value": {"slack_days": DATE_SLACK_DAYS, "duration_min_share": DURATION_MIN_SHARE},
+     "why": "Project dates are checked against the commit dates with %d days of slack. A "
+            "claimed duration ('over three months') is contradicted when the history covers "
+            "less than %d%% of it. Git dates can be set by hand, so dates never prove authorship."
+            % (DATE_SLACK_DAYS, DURATION_MIN_SHARE * 100)},
+    {"name": "claim_docs", "value": "docs never verify",
+     "why": "README and docs are the candidate's own words: they can show something is planned "
+            "or missing, but they never verify a claim. Text flagged as injection is ignored."},
 ]
