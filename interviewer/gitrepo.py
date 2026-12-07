@@ -33,8 +33,14 @@ def _env():
     return env
 
 
-def run(path, args, stdin=None):
-    cmd = ["git", "-c", "safe.directory=*", "-C", path] + list(args)
+def run(path, args, stdin=None, ok=(0,)):
+    """Run one git command, return stdout. Exit codes outside ok raise GitError.
+
+    core.excludesFile is emptied so only the repo's own .gitignore files count
+    (the default ~/.config/git/ignore would otherwise be read).
+    """
+    cmd = ["git", "-c", "safe.directory=*", "-c", "core.excludesFile=" + os.devnull,
+           "-C", path] + list(args)
     try:
         done = subprocess.run(
             cmd,
@@ -47,7 +53,7 @@ def run(path, args, stdin=None):
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GitError("git %s: %s" % (args[0], exc))
-    if done.returncode != 0:
+    if done.returncode not in ok:
         # no path in the message, replies must not contain the /data paths
         raise GitError("git %s exited with %d: %s"
                        % (args[0], done.returncode, done.stderr.decode("utf-8", "replace").strip()[:300]))
@@ -255,3 +261,74 @@ def tree_files(path):
             lines = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
         files.append({"path": name, "size": size, "binary": binary, "lines": lines})
     return files
+
+
+# ---- lookups for the build analyser ----
+
+def check_ignore(path, paths):
+    """Which of these paths the repo's .gitignore files exclude.
+
+    Returns {path: {"source", "line", "pattern"}} for the ignored ones. Paths do
+    not have to exist. Rules from .git/info/exclude are left out: that file is
+    local to the machine that cloned the repo, the candidate did not ship it.
+    """
+    wanted = [p for p in paths if p and "\0" not in p and "\n" not in p]
+    if not wanted:
+        return {}
+    out = run(path, ["check-ignore", "--no-index", "-v", "-z", "--stdin"],
+              stdin=("\0".join(wanted) + "\0").encode("utf-8"), ok=(0, 1))
+    parts = out.decode("utf-8", "replace").split("\0")
+    found = {}
+    for i in range(0, len(parts) - 3, 4):
+        source, line, pattern, name = parts[i:i + 4]
+        if not source or source.startswith(".git/") or "/.git/" in source:
+            continue
+        if not pattern.startswith("!"):         # "!x" is a re-include, so not ignored
+            found[name] = {"source": source, "line": int(line), "pattern": pattern}
+    return found
+
+
+def grep_head(path, text, limit=20):
+    """Lines at HEAD containing text (fixed string): [(file, line, content)], sorted."""
+    if not text or "\n" in text:
+        return []
+    out = run(path, ["grep", "-n", "-z", "-I", "-F", "-e", text, "HEAD"], ok=(0, 1))
+    hits = []
+    for row in out.decode("utf-8", "replace").split("\n"):
+        parts = row.split("\0")
+        if len(parts) < 3 or not parts[1].isdigit():
+            continue
+        name = parts[0][len("HEAD:"):] if parts[0].startswith("HEAD:") else parts[0]
+        hits.append((name, int(parts[1]), "\0".join(parts[2:])))
+    hits.sort()
+    return hits[:limit]
+
+
+def first_mention(path, text):
+    """Oldest commit whose diff adds or removes the string (git log -S), or None."""
+    if not text or "\n" in text:
+        return None
+    out = run(path, ["log", "--reverse", "--no-ext-diff", "--no-textconv", "--format=%H",
+                     "-S", text, "HEAD"])
+    shas = out.decode("ascii", "replace").split()
+    return shas[0] if shas else None
+
+
+def file_events(path):
+    """Every add and delete of a file in the history: {path: [(sha, "A"|"D")]}, oldest first."""
+    out = run(path, ["log", "--reverse", "--no-renames", "--format=%x1e%H", "--name-status",
+                     "-z", "--diff-filter=AD", "HEAD"])
+    events = {}
+    sha = None
+    tokens = out.decode("utf-8", "replace").split("\0")
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i].lstrip("\n")
+        i += 1
+        if tok.startswith("\x1e"):
+            sha = tok[1:41]
+            continue
+        if sha and tok in ("A", "D") and i < len(tokens):
+            events.setdefault(tokens[i], []).append((sha, tok))
+            i += 1
+    return events
