@@ -7,7 +7,7 @@ engine, judge and report rules get plugged in here over the next days.
 import sys
 import time
 
-from . import build, forensics
+from . import build, claims, forensics, resume
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -51,6 +51,8 @@ class Interviewer:
         self.current_question = None
         self.forensics = {}
         self.builds = {}
+        self.resume = None
+        self.claims = {}            # project name -> checked claims
 
     def start(self, resume, repos, job_description, build_results, mode):
         self.mode = mode
@@ -73,22 +75,30 @@ class Interviewer:
                 log("build analysis failed for %s: %s" % (result["repo"], exc))
             log("build %s: %.2f s" % (result["repo"], time.time() - t0))
 
+        projects = self._resume_projects(resume, repos)
         brief_projects = []
-        for repo in repos:
-            result = builds.get(repo["name"])
+        for project in projects:
+            name, repo_name = project["name"], project["repo"]
+            result = builds.get(repo_name)
             status = result["status"] if result else "unknown"
-            facts = self.builds.get(repo["name"])
+            facts = self.builds.get(repo_name)
             statements = []
             if facts:
                 statements.append({"text": facts["summary"], "evidence": facts["evidence"]})
-            self.projects.append({"name": repo["name"], "repo": repo["name"]})
+            t0 = time.time()
+            checked = self._check_claims(project, repo_name, paths, result)
+            log("claims %s: %d in %.2f s" % (name, len(checked), time.time() - t0))
+            self.claims[name] = checked
+            self.projects.append({"name": name, "repo": repo_name})
             brief_projects.append({
-                "name": repo["name"],
-                "repo": repo["name"],
-                "overview": history_line(self.forensics.get(repo["name"])),
+                "name": name,
+                "repo": repo_name,
+                "overview": history_line(self.forensics.get(repo_name)) if repo_name
+                else "No repository was given for this project.",
                 "relevance": "Not compared with the job description yet.",
-                "build_status": status,
-                "claims": [],
+                "build_status": status if repo_name else "unknown",
+                "claims": [{k: c[k] for k in ("claim", "status", "evidence", "note") if c.get(k) is not None}
+                           for c in checked],
                 "statements": statements,
             })
 
@@ -98,6 +108,47 @@ class Interviewer:
             "projects": brief_projects,
             "plan": [{"area": a, "focus": "To be planned from the evidence."} for a in AREAS],
         }
+
+    def _resume_projects(self, resume_arg, repos):
+        """Resume projects with their repo. Falls back to one project per repo."""
+        text = ""
+        try:
+            with open(resume_arg["text_path"], encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except (OSError, KeyError, TypeError) as exc:
+            log("resume could not be read: %s" % exc)
+        self.resume = resume.parse(text)
+        found = self.resume["projects"]
+        if self.resume["injection"]:
+            log("resume: %d flagged injection block(s), left out" % len(self.resume["injection"]))
+        if not found:
+            log("resume: no projects found, using one project per repo")
+            return [{"name": r["name"], "repo": r["name"], "claims": [], "urls": [r["url"]], "dates": None}
+                    for r in repos]
+        matched = resume.match(found, repos)
+        for p in found:
+            p["repo"] = matched[p["name"]]
+            log("resume project %r -> %s" % (p["name"], p["repo"]))
+        left = sorted({r["name"] for r in repos} - set(matched.values()))
+        if left:
+            log("repos with no resume project: %s" % ", ".join(left))
+        return found
+
+    def _check_claims(self, project, repo_name, paths, result):
+        facts = self.forensics.get(repo_name) if repo_name else None
+        if facts is None:
+            return claims.check_project(project, None, None, [], [])
+        try:
+            cand = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
+            repo = claims.Repo(paths[repo_name], repo_name, facts)
+            texts = []
+            if result:
+                texts = [("build_log", build.read_text(result.get("build_log_path"))),
+                         ("run_output", build.read_text(result.get("run_output_path")))]
+            return claims.check_project(project, repo, self.builds.get(repo_name), texts, cand)
+        except Exception as exc:     # a claim check must not stop the interview
+            log("claim check failed for %s: %s" % (repo_name, exc))
+            return claims.check_project(project, None, None, [], [])
 
     def suggest(self):
         n = len(self.turns)
