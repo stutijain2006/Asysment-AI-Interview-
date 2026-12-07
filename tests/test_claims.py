@@ -78,6 +78,12 @@ class TechTest(Case):
         # a cloud account cannot show in a repo: not a contradiction
         self.assertNotEqual(self.check("Deployed the notes api on AWS")["status"], "contradicted")
 
+    def test_python_from_import_is_not_docker(self):
+        # "from x import y" once matched the Dockerfile pattern "FROM image"
+        self.repo.write("app.py", APP + "from notes import store\n")
+        self.repo.commit("notes api", *ASHA, T0)
+        self.assertNotEqual(self.check("Packaged the notes api with Docker")["status"], "verified")
+
     def test_negated_tech_must_be_absent(self):
         self.repo.write("app.py", APP + "import flask\n")
         self.repo.commit("notes api", *ASHA, T0)

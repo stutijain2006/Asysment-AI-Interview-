@@ -441,6 +441,10 @@ TEST_DEF = [
     (r"\.(?:m?js|ts)$", r"^\s*(?:test|it)\s*\(\s*['\"`]"),
     (r"\.java$", r"@Test\b"),
     (r"\.(?:cpp|cc|cxx)$", r"^\s*(?:TEST|TEST_F|TEST_CASE)\s*\("),
+    # hand-made runners: "static void test_put_get()", check("equal split", ...), sh "check expected args"
+    (r"\.(?:java|cpp|cc|cxx|c)$", r"^\s*(?:public\s+|private\s+)?(?:static\s+)?void\s+test\w*\s*\(\s*\)"),
+    (r"\.(?:java|m?js|ts|cpp|cc|cxx|c|py)$", r"^\s*check\s*\(\s*[\"']"),
+    (r"\.sh$", r"^\s*check\s+[^(\s]"),
     (r"\.go$", r"^func Test\w+\("),
     (r"\.rs$", r"#\[test\]"),
 ]

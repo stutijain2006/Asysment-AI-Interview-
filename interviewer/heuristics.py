@@ -230,7 +230,8 @@ TECH = [
     ("SQLite", r"\bsqlite3?\b", r"sqlite", ("*.db", "*.sqlite", "*.sqlite3"), True),
     ("JWT", r"\bjwts?\b|json web tokens?", r"\bjwt\b|jsonwebtoken|\bjose\b", (), True),
     ("OAuth", r"\boauth ?2?\b", r"oauth", (), True),
-    ("Docker", r"\bdocker(?:i[sz]ed|file)?\b|\bcontaineri[sz]ed\b", r"^\s*FROM\s+\S+",
+    # files only: a code pattern like "FROM x" also matches Python's "from x import y"
+    ("Docker", r"\bdocker(?:i[sz]ed|file)?\b|\bcontaineri[sz]ed\b", r"",
      ("Dockerfile", "*/Dockerfile", "*.dockerfile", "docker-compose.y*ml", "compose.y*ml"), True),
     ("Kubernetes", r"\bkubernetes\b|\bk8s\b|\bhelm\b",
      r"^\s*kind:\s*(?:Deployment|Service|Pod|StatefulSet|Ingress|ConfigMap|CronJob|Job)\b|\bkubectl\b",
@@ -344,6 +345,90 @@ DURATION_MIN_SHARE = 0.25
 DATE_SLACK_DAYS = 31
 
 
+# ---- job description and relevance ----
+
+# fewer concrete requirements than this and the JD is called vague (the brief says so)
+MIN_REQUIREMENTS = 2
+
+# What a requirement asks for and how a repo shows it. A requirement gets every
+# concept whose pattern is in its text, plus every TECH entry it names. Probes:
+#   code: regex over code lines (not docs, TODOs or flagged lines); 3+ hits = full score
+#   files: file name globs
+#   tech: a TECH entry is used in the code
+#   tests: the build ran tests, or the code defines them
+#   commits: the candidate's commits (small ones count, one big import does not)
+#   fixes: bug-fix commits by the candidate
+#   classes: classes / structs defined (symbols from the code index)
+#   files_count: code files in the main language
+#   design: a design section in the README, reverts, changes of approach in the history
+#   docs: README length, a docs folder, commit messages that say something
+# "w" caps what a probe can give (1.0 by default): weaker evidence, lower cap.
+CONCEPTS = [
+    ("SQL", r"\bsql\b|relational database|\bjoins?\b|subquer|\bqueries\b",
+     [{"code": r"\b(?:SELECT|INSERT INTO|CREATE TABLE|UPDATE \w+ SET|DELETE FROM|JOIN|GROUP BY)\b", "case": True},
+      {"files": ("*.sql",)}, {"tech": "SQLite", "w": 0.6}, {"tech": "PostgreSQL", "w": 0.6},
+      {"tech": "MySQL", "w": 0.6}]),
+    ("HTTP API", r"\brest\b|\bhttp\b|\bapis?\b|endpoints?|status codes|web service",
+     [{"code": r"BaseHTTPRequestHandler|\bdo_(?:GET|POST|PUT|DELETE|PATCH)\b|createServer\(|HttpServer|HttpExchange"
+               r"|@app\.(?:get|post|put|delete|route)|\b(?:app|router)\.(?:get|post|put|delete|patch)\("
+               r"|@(?:Get|Post|Put|Delete|Request)Mapping|writeHead\(|send_response\(|sendResponseHeaders"}]),
+    ("Testing", r"\btest(?:s|ing|ed)?\b", [{"tests": True}]),
+    ("Version control", r"\bgit\b|version control|\bcommits?\b|history of", [{"commits": True}]),
+    ("Debugging", r"\bdebug\w*|\bcrash\w*|\bhangs?\b|sanitizers?|\bgdb\b|\bbugs?\b|core dumps?",
+     [{"fixes": True}, {"code": r"-fsanitize|valgrind|\bgdb\b", "w": 0.6}]),
+    ("Data structures", r"data structures?|hash tables?|\btrees?\b|linked lists?|algorithms?",
+     [{"code": r"\bhash|bucket|\bprob(?:e|ing)\b|tombstone|\btree\b|\bheap\b|linked.?list|\btrie\b|\bdeque\b"
+               r"|priority.?queue|\bLRU\b|binary.?search|open.?addressing|unordered_map|std::(?:list|map|set|deque)"
+               r"|\b(?:HashMap|TreeMap|LinkedList|ArrayDeque|PriorityQueue)\b|\bheapq\b|\bbisect\b"}]),
+    ("Linux and build tools", r"\blinux\b|\bmake\b|\bcmake\b|system calls?|\bposix\b|\bprocess(?:es)?\b",
+     [{"files": ("Makefile", "*/Makefile", "CMakeLists.txt", "*.mk", "*.sh")},
+      {"code": r"#include <(?:unistd|fcntl|sys/\w+)\.h>|\bfsync\(|\bfork\(|\bexecv?p?\(|\bmmap\(|\bwaitpid\("}]),
+    ("Storing data", r"stor(?:e|ing|age)\b|file formats?|write-ahead|\bfsync\b|(?<!relational )\bdatabases?\b|persist",
+     [{"code": r"\bfsync\b|\bfwrite\(|ofstream|json\.dump\(|writeFile|FileWriter|BufferedWriter"
+               r"|sqlite3|\bos\.replace\(|\brename\(|open\([^)]*['\"][wa]b?['\"]"}]),
+    ("CSV and JSON files", r"\bcsv\b|\bjson\b|data files",
+     [{"code": r"\bcsv\b|\bjson\b|JSON\.parse|JSON\.stringify|\.csv\b"}]),
+    ("Data pipelines", r"\betl\b|pipelines?|\bextract\b|\btransform\b",
+     [{"code": r"pipeline|\betl\b|\bextract\w*|\btransform\w*", "w": 0.6}]),
+    ("Data validation", r"data quality|validat\w*|missing values|duplicates|wrong types",
+     [{"code": r"validat|ValueError|\binvalid\b|malformed|duplicate|IllegalArgumentException|isinstance\(|typeof ",
+       "w": 0.6}]),
+    ("Scheduling jobs", r"\bcron\b|schedul\w*|automat\w* jobs|workflow tool",
+     [{"code": r"\bcron\b|crontab|\bscheduler?\b|setInterval|airflow|\.timer\b"},
+      {"files": (".github/workflows/*",), "w": 0.5}]),
+    ("Object-oriented design", r"object.oriented|\bclasses\b|\boop\b", [{"classes": True}]),
+    ("Asynchronous code", r"\basync\b|await|promises?|asynchronous|concurren\w*|\bthreads?\b",
+     [{"code": r"\basync\b|\bawait\b|\.then\(|new Promise|Promise\.all|\bthreading\b|ExecutorService|synchronized"
+               r"|std::thread|std::mutex|\bgo func\b"}]),
+    ("Web front end", r"\bhtml\b|\bcss\b|\bdom\b|responsive|front.?end",
+     [{"files": ("*.html", "*.css", "*.scss")},
+      {"code": r"document\.(?:querySelector\w*|getElementById|createElement)|addEventListener|@media"}]),
+    ("A complete program", r"more than one file|complete program|on your own|organi[sz]e", [{"files_count": True}]),
+    ("Design reasoning", r"design reasoning|\bwhy\b|trade.?offs?|new constraint", [{"design": True}]),
+    ("Documentation", r"documentation|\breadme\b|commit messages|written communication", [{"docs": True}]),
+    ("Benchmarking", r"benchmark\w*|\bmeasur\w*|performance|latency|throughput",
+     [{"files": ("bench/*", "benchmarks/*", "*bench*")},
+      {"code": r"benchmark|perf_counter|timeit|std::chrono|hrtime|performance\.now|System\.nanoTime|ops/s"}]),
+    ("Caching", r"\bcach(?:e|es|ing)\b|stale", [{"code": r"\bcache\b|lru_cache|memoi[sz]"}, {"tech": "Redis"}]),
+]
+
+# a project's language counts in full when it is at least this share of its code lines
+LANGUAGE_FULL_SHARE = 0.5
+# the candidate's commits that make "uses Git with small commits" a full match
+GOOD_COMMITS = 10
+# weights: a must-have counts twice a nice-to-have
+REQUIREMENT_WEIGHT = {"must": 1.0, "nice": 0.5}
+# probe score vs text similarity (BM25) in a requirement's score; without a probe BM25 alone,
+# capped, because shared words are weaker evidence than a detector
+PROBE_WEIGHT = 0.8
+BM25_ONLY_CAP = 0.6
+# the label of a requirement ("SQL" in "SQL: you can write ...") says what it is about;
+# concepts from the rest of the text add to it
+LABEL_WEIGHT = 0.7
+# words for the relevance text
+RELEVANCE_LEVELS = ((0.6, "strong"), (0.35, "partial"), (0.0, "weak"))
+
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -402,4 +487,18 @@ HEURISTICS = [
     {"name": "claim_docs", "value": "docs never verify",
      "why": "README and docs are the candidate's own words: they can show something is planned "
             "or missing, but they never verify a claim. Text flagged as injection is ignored."},
+    {"name": "jd_requirements", "value": {"min_requirements": MIN_REQUIREMENTS},
+     "why": "Each bullet of a requirements section is one requirement; 'Must have' and 'Nice to have' "
+            "set its kind. Without such a section, other bullets or sentences that ask for something "
+            "are used and the JD is marked vague, as it is with fewer than %d requirements."
+            % MIN_REQUIREMENTS},
+    {"name": "project_relevance",
+     "value": {"must": REQUIREMENT_WEIGHT["must"], "nice": REQUIREMENT_WEIGHT["nice"],
+               "probe_weight": PROBE_WEIGHT, "bm25_only_cap": BM25_ONLY_CAP},
+     "why": "A project's relevance is the weighted mean of its requirement scores (must-have counts "
+            "twice a nice-to-have). A requirement's score comes from detectors over the code, build "
+            "and history (%d%%) and BM25 text similarity with the code (%d%%). Resume claims and the "
+            "README are not used, so a contradicted claim cannot make a project look relevant. "
+            "Relevance only orders projects; every project is still verified."
+            % (PROBE_WEIGHT * 100, (1 - PROBE_WEIGHT) * 100)},
 ]
