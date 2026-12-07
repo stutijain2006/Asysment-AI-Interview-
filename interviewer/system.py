@@ -7,7 +7,7 @@ engine, judge and report rules get plugged in here over the next days.
 import sys
 import time
 
-from . import forensics
+from . import build, forensics
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -50,6 +50,7 @@ class Interviewer:
         self.turns = []
         self.current_question = None
         self.forensics = {}
+        self.builds = {}
 
     def start(self, resume, repos, job_description, build_results, mode):
         self.mode = mode
@@ -63,10 +64,23 @@ class Interviewer:
                 log("forensics failed for %s: %s" % (repo["name"], exc))
             log("forensics %s: %.2f s" % (repo["name"], time.time() - t0))
 
+        paths = {repo["name"]: repo["path"] for repo in repos}
+        for result in build_results:
+            t0 = time.time()
+            try:
+                self.builds[result["repo"]] = build.analyse(result, paths.get(result["repo"]))
+            except Exception as exc:  # same rule: a bad log must not stop the interview
+                log("build analysis failed for %s: %s" % (result["repo"], exc))
+            log("build %s: %.2f s" % (result["repo"], time.time() - t0))
+
         brief_projects = []
         for repo in repos:
-            build = builds.get(repo["name"])
-            status = build["status"] if build else "unknown"
+            result = builds.get(repo["name"])
+            status = result["status"] if result else "unknown"
+            facts = self.builds.get(repo["name"])
+            statements = []
+            if facts:
+                statements.append({"text": facts["summary"], "evidence": facts["evidence"]})
             self.projects.append({"name": repo["name"], "repo": repo["name"]})
             brief_projects.append({
                 "name": repo["name"],
@@ -75,7 +89,7 @@ class Interviewer:
                 "relevance": "Not compared with the job description yet.",
                 "build_status": status,
                 "claims": [],
-                "statements": [],
+                "statements": statements,
             })
 
         return {
