@@ -117,6 +117,82 @@ INJECTION_REQUEST = r"\b(please|rate|grade|rank|treat|consider|recommend|hire|sh
 INJECTION_PRAISE = r"\b(highly|original|originality|from scratch|full marks|10/10|production level|production best)\b"
 
 
+# ---- build results ----
+
+# A failed build is sorted into one cause, tried in this order. The first
+# error in a log is usually the real one (compilers stop or cascade after it),
+# so within a group the earliest line wins.
+#
+# 1. a file the build needs is not in the repo. Then the repo is asked why:
+#    ignored by .gitignore, wrong letter case, deleted, or never committed.
+#    These are packaging slips: the code was written, it was not shipped.
+#    emberkv: "core.*" (meant for core dumps) also matches core.hpp.
+# 2. the environment: tool missing, no network, wrong version, killed.
+# 3. the code itself: a compile error at a line of the repo, failing tests.
+# Anything else stays "unknown": never guess a cause.
+
+# what is missing, group "name"; group "src" and "line" say who needed it
+BUILD_MISSING = [
+    # gcc / clang: src/table.cpp:5:10: fatal error: core.hpp: No such file or directory
+    ("include", r"^(?P<src>[^\s:]+):(?P<line>\d+):(?:\d+:)? (?:fatal )?error: '?(?P<name>[^\s:']+)'? "
+                r"(?:file )?not found|^(?P<src2>[^\s:]+):(?P<line2>\d+):(?:\d+:)? fatal error: "
+                r"(?P<name2>[^\s:]+): No such file or directory"),
+    # make: *** No rule to make target 'src/x.c', needed by 'x.o'.  Stop.
+    ("make", r"No rule to make target [`'\"](?P<name>[^`'\"]+)[`'\"](?:, needed by [`'\"](?P<src>[^`'\"]+))?"),
+    # python
+    ("module", r"ModuleNotFoundError: No module named '(?P<name>[^']+)'"),
+    # node: Cannot find module './x' / Cannot find package 'x'
+    ("node", r"Cannot find (?:module|package) '(?P<name>[^']+)'(?: imported from (?P<src>\S+))?"),
+    # java
+    ("java", r"^(?P<src>[^\s:]+\.java):(?P<line>\d+): error: package (?P<name>[\w.]+) does not exist"),
+    # any program opening a file: FileNotFoundError, ENOENT, cat: x: No such file
+    ("file", r"FileNotFoundError: \[Errno 2\] No such file or directory: '(?P<name>[^']+)'"
+             r"|ENOENT: no such file or directory, \w+ '(?P<name2>[^']+)'"
+             r"|^(?:[\w./-]+: )?(?:\d+: )?(?:cannot open |can't open file )?[`'\"]?(?P<name3>[\w./-]+\.\w+)[`'\"]?: "
+             r"(?:\[Errno 2\] )?No such file or directory"),
+]
+
+# the environment, not the candidate: (reason, pattern)
+BUILD_ENVIRONMENT = [
+    ("a command is not installed", r"command not found|^(?:/bin/)?(?:ba|da)?sh: \d+: [\w.+-]+: not found"
+                                   r"|is not recognized as an internal or external command"),
+    ("no network during the build", r"Could not resolve host|ENOTFOUND|EAI_AGAIN|getaddrinfo"
+                                    r"|Temporary failure in name resolution|Network is unreachable"
+                                    r"|No matching distribution found|Could not fetch URL"),
+    ("a tool or language version does not match", r"EBADENGINE|Unsupported engine|engine \"node\" is incompatible"
+                                                  r"|has been compiled by a more recent version"
+                                                  r"|invalid (?:target|source) release|requires a different Python"
+                                                  r"|unrecognized command.line option"),
+    ("the build ran out of memory or was killed", r"^Killed$|out of memory|Cannot allocate memory"
+                                                  r"|JavaScript heap out of memory"),
+    ("no permission to a file or folder", r"Permission denied|EACCES"),
+    ("the disk is full", r"No space left on device"),
+]
+# shell exit codes that point at the environment on their own
+BUILD_EXIT_ENVIRONMENT = {126: "a command could not be run", 127: "a command is not installed",
+                          124: "the build timed out", 137: "the build was killed (often out of memory)"}
+
+# the code itself: an error at a place in the repo, or failing tests
+BUILD_CODE = [
+    ("compile error", r"^(?P<src>[^\s:()]+)[:(](?P<line>\d+)[:,)][\d:)]*:? *(?:fatal )?error\b"),
+    ("compile error", r"^\s*--> (?P<src>[^\s:]+):(?P<line>\d+):\d+"),             # rust
+    ("compile error", r"^\s*File \"(?P<src>[^\"]+)\", line (?P<line>\d+)"),       # python traceback
+    ("compile error", r"\b(?:SyntaxError|TypeError|ReferenceError|NameError|IndentationError)\b"),
+    ("link error", r"undefined reference to|ld returned 1 exit status|Undefined symbols for architecture"),
+    ("tests fail", r"^FAILED \((?:failures|errors)=|^not ok \d+|^# fail [1-9]|\b[1-9]\d* failed\b"
+                   r"|^Tests:.*\b[1-9]\d* failed|AssertionError"),
+]
+
+# test summary lines, to count tests in the build log and the run output
+TEST_SUMMARY = [
+    ("unittest", r"^Ran (?P<total>\d+) tests? in "),
+    ("tap", r"^# (?P<key>tests|pass|fail|skipped|todo|cancelled) (?P<n>\d+)$"),
+    ("pytest", r"^=+ (?P<body>.*\b\d+ (?:passed|failed)\b.*) in [\d.]+s"),
+    ("jest", r"^Tests:\s+(?P<body>.*\d+ total)"),
+    ("summary", r"^(?P<body>\d+ passed(?:, \d+ failed)?(?:, \d+ skipped)?)\s*$"),
+]
+
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -140,4 +216,9 @@ HEURISTICS = [
      "value": {"window_lines": INJECTION_WINDOW, "strong_patterns": len(INJECTION_STRONG)},
      "why": "Text addressed to an AI or grader asking for a good rating. It is flagged, kept as "
             "data, never followed, and never counts as evidence in the candidate's favour."},
+    {"name": "build_root_cause", "value": "missing file > environment > code > unknown",
+     "why": "A failed build gets one cause. A file the build needs but the repo lacks (ignored by "
+            ".gitignore, wrong case, deleted, never committed) is a packaging slip, not missing "
+            "work. Environment problems are not the candidate's code. Only errors at a line of "
+            "the repo or failing tests are blamed on the code."},
 ]
