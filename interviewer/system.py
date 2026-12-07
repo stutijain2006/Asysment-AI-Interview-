@@ -7,7 +7,7 @@ engine, judge and report rules get plugged in here over the next days.
 import sys
 import time
 
-from . import build, claims, forensics, resume
+from . import build, claims, codeindex, forensics, jd, relevance, resume
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -53,6 +53,10 @@ class Interviewer:
         self.builds = {}
         self.resume = None
         self.claims = {}            # project name -> checked claims
+        self.repos = {}             # repo name -> claims.Repo (text at HEAD, masks, blame)
+        self.index = None           # codeindex.Index over all repos
+        self.job = None             # jd.parse() of the job description
+        self.fit = {}               # project name -> relevance.score_project()
 
     def start(self, resume, repos, job_description, build_results, mode):
         self.mode = mode
@@ -75,6 +79,21 @@ class Interviewer:
                 log("build analysis failed for %s: %s" % (result["repo"], exc))
             log("build %s: %.2f s" % (result["repo"], time.time() - t0))
 
+        for repo in repos:
+            facts = self.forensics.get(repo["name"])
+            if facts is not None:
+                try:
+                    self.repos[repo["name"]] = claims.Repo(repo["path"], repo["name"], facts)
+                except Exception as exc:
+                    log("reading %s failed: %s" % (repo["name"], exc))
+        t0 = time.time()
+        try:
+            self.index = codeindex.Index([self.repos[n] for n in sorted(self.repos)])
+            log("code index: %d chunks in %.2f s" % (len(self.index.chunks), time.time() - t0))
+        except Exception as exc:
+            log("code index failed: %s" % exc)
+        self.job = self._read_job(job_description)
+
         projects = self._resume_projects(resume, repos)
         brief_projects = []
         for project in projects:
@@ -86,28 +105,82 @@ class Interviewer:
             if facts:
                 statements.append({"text": facts["summary"], "evidence": facts["evidence"]})
             t0 = time.time()
-            checked = self._check_claims(project, repo_name, paths, result)
+            checked = self._check_claims(project, repo_name, result)
             log("claims %s: %d in %.2f s" % (name, len(checked), time.time() - t0))
             self.claims[name] = checked
+            fit_text = self._relevance(name, repo_name, statements)
             self.projects.append({"name": name, "repo": repo_name})
             brief_projects.append({
                 "name": name,
                 "repo": repo_name,
                 "overview": history_line(self.forensics.get(repo_name)) if repo_name
                 else "No repository was given for this project.",
-                "relevance": "Not compared with the job description yet.",
+                "relevance": fit_text,
                 "build_status": status if repo_name else "unknown",
                 "claims": [{k: c[k] for k in ("claim", "status", "evidence", "note") if c.get(k) is not None}
                            for c in checked],
                 "statements": statements,
             })
 
+        ordered = relevance.order(projects, self.fit)
+        rank = {n: i for i, n in enumerate(ordered)}
+        brief_projects.sort(key=lambda p: rank[p["name"]])
+        self.projects.sort(key=lambda p: rank[p["name"]])
+
         return {
-            "summary": "Skeleton system: %d repositories received, nothing is analysed yet."
-            % len(repos),
+            "summary": self._summary(brief_projects),
             "projects": brief_projects,
             "plan": [{"area": a, "focus": "To be planned from the evidence."} for a in AREAS],
         }
+
+    def _read_job(self, job_description):
+        text = ""
+        try:
+            with open(job_description["path"], encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except (OSError, KeyError, TypeError) as exc:
+            log("job description could not be read: %s" % exc)
+        job = jd.parse(text)
+        log("job: %r, %d requirements%s" % (job["title"], len(job["requirements"]),
+                                            ", vague: " + "; ".join(job["vague_reasons"]) if job["vague"] else ""))
+        return job
+
+    def _relevance(self, name, repo_name, statements):
+        """Score the project against the job; returns the relevance text, adds a statement."""
+        repo = self.repos.get(repo_name)
+        if repo is None or self.index is None:
+            return "No repository to compare with the job description." if repo_name is None else \
+                "The repository could not be read, so relevance to the job is unknown."
+        try:
+            facts = self.forensics[repo_name]
+            ctx = {"repo": repo, "index": self.index, "built": self.builds.get(repo_name),
+                   "cand": resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])}
+            self.fit[name] = relevance.score_project(self.job["requirements"], ctx)
+        except Exception as exc:
+            log("relevance failed for %s: %s" % (repo_name, exc))
+            return "Relevance to the job could not be computed."
+        st = relevance.statement(self.fit[name], self.job["requirements"], repo_name)
+        if st:
+            statements.append(st)
+        return relevance.text(self.fit[name], self.job["title"])
+
+    def _summary(self, brief_projects):
+        """A plain summary until the brief writer exists (day 8)."""
+        counts = {"verified": 0, "contradicted": 0, "unverifiable": 0}
+        for p in brief_projects:
+            for c in p["claims"]:
+                counts[c["status"]] += 1
+        parts = ["%d project%s from the resume, checked against %d requirement%s of the job" % (
+            len(brief_projects), "" if len(brief_projects) == 1 else "s",
+            len(self.job["requirements"]), "" if len(self.job["requirements"]) == 1 else "s")]
+        if brief_projects:
+            parts.append("most relevant: %s" % brief_projects[0]["name"])
+        parts.append("resume claims: %d verified, %d contradicted, %d unverifiable" % (
+            counts["verified"], counts["contradicted"], counts["unverifiable"]))
+        text = "; ".join(parts) + "."
+        if self.job["vague"]:
+            text += " The job description is vague (%s), so relevance is rough." % "; ".join(self.job["vague_reasons"])
+        return text[:1].upper() + text[1:]
 
     def _resume_projects(self, resume_arg, repos):
         """Resume projects with their repo. Falls back to one project per repo."""
@@ -134,13 +207,13 @@ class Interviewer:
             log("repos with no resume project: %s" % ", ".join(left))
         return found
 
-    def _check_claims(self, project, repo_name, paths, result):
-        facts = self.forensics.get(repo_name) if repo_name else None
-        if facts is None:
+    def _check_claims(self, project, repo_name, result):
+        repo = self.repos.get(repo_name) if repo_name else None
+        if repo is None:
             return claims.check_project(project, None, None, [], [])
         try:
+            facts = repo.facts
             cand = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
-            repo = claims.Repo(paths[repo_name], repo_name, facts)
             texts = []
             if result:
                 texts = [("build_log", build.read_text(result.get("build_log_path"))),
