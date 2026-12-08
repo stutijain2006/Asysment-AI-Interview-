@@ -1,13 +1,15 @@
 """The seven harness methods.
 
-For now this is only a skeleton that returns valid replies. The evidence
-engine, judge and report rules get plugged in here over the next days.
+start() runs the evidence engine and writes the brief; the interview methods
+are still placeholders. The judge and report rules get plugged in here over
+the next days.
 """
 
+import os
 import sys
 import time
 
-from . import build, claims, codeindex, forensics, jd, relevance, resume
+from . import brief, build, claims, codeindex, evidence, factsheet, forensics, jd, llm, relevance, resume
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -21,25 +23,19 @@ PLACEHOLDER_QUESTIONS = {
 }
 
 
-NOT_CODE = ("Markdown", "JSON", "YAML", "TOML", "Other")
-
-
 def log(message):
     print(message, file=sys.stderr, flush=True)
 
 
-def history_line(facts):
-    """One plain sentence about the history, until the brief writer exists."""
-    if facts is None:
-        return "The history of this repository could not be read."
-    t = facts["timing"]
-    code = {lang: n for lang, n in facts["files"]["languages"].items() if lang not in NOT_CODE}
-    total = sum(code.values())
-    langs = [lang for lang, n in code.items() if n >= 0.25 * total]  # already sorted by lines
-    return "%d commits by %d author%s between %s and %s%s." % (
-        facts["commit_count"], facts["author_count"], "" if facts["author_count"] == 1 else "s",
-        (t["first"] or "?")[:10], (t["last"] or "?")[:10],
-        "; mostly " + ", ".join(langs[:2]) if langs else "")
+def make_llm():
+    """The local model, or None (no model file, or INTERVIEWER_NO_LLM=1): templates are used then."""
+    if os.environ.get("INTERVIEWER_NO_LLM") == "1":
+        log("LLM switched off by INTERVIEWER_NO_LLM")
+        return None
+    if not os.path.isfile(llm.MODEL_PATH):
+        log("no model file, the brief uses templates")
+        return None
+    return llm.LLM()
 
 
 class Interviewer:
@@ -52,13 +48,18 @@ class Interviewer:
         self.forensics = {}
         self.builds = {}
         self.resume = None
+        self.resume_text = ""
         self.claims = {}            # project name -> checked claims
         self.repos = {}             # repo name -> claims.Repo (text at HEAD, masks, blame)
         self.index = None           # codeindex.Index over all repos
         self.job = None             # jd.parse() of the job description
         self.fit = {}               # project name -> relevance.score_project()
+        self.sheets = {}            # project name -> fact sheet (factsheet.project_facts)
+        self.checker = None         # evidence.Checker, cleans every reply's evidence
+        self.llm = None
 
     def start(self, resume, repos, job_description, build_results, mode):
+        started = time.time()
         self.mode = mode
         builds = {b["repo"]: b for b in build_results}
 
@@ -71,8 +72,11 @@ class Interviewer:
             log("forensics %s: %.2f s" % (repo["name"], time.time() - t0))
 
         paths = {repo["name"]: repo["path"] for repo in repos}
+        build_texts = {}
         for result in build_results:
             t0 = time.time()
+            build_texts[result["repo"]] = [build.read_text(result.get("build_log_path")),
+                                           build.read_text(result.get("run_output_path"))]
             try:
                 self.builds[result["repo"]] = build.analyse(result, paths.get(result["repo"]))
             except Exception as exc:  # same rule: a bad log must not stop the interview
@@ -92,29 +96,28 @@ class Interviewer:
             log("code index: %d chunks in %.2f s" % (len(self.index.chunks), time.time() - t0))
         except Exception as exc:
             log("code index failed: %s" % exc)
-        self.job = self._read_job(job_description)
+        job_text = self._read_job(job_description)
 
         projects = self._resume_projects(resume, repos)
+        self.checker = evidence.Checker(paths, self.resume_text, job_text, build_texts)
         brief_projects = []
         for project in projects:
             name, repo_name = project["name"], project["repo"]
             result = builds.get(repo_name)
             status = result["status"] if result else "unknown"
-            facts = self.builds.get(repo_name)
-            statements = []
-            if facts:
-                statements.append({"text": facts["summary"], "evidence": facts["evidence"]})
             t0 = time.time()
             checked = self._check_claims(project, repo_name, result)
             log("claims %s: %d in %.2f s" % (name, len(checked), time.time() - t0))
             self.claims[name] = checked
+            sheet = self._facts(repo_name)
+            statements = [{"text": f["text"], "evidence": f["evidence"], "kind": f["kind"]} for f in sheet]
             fit_text = self._relevance(name, repo_name, statements)
+            self.sheets[name] = sheet
             self.projects.append({"name": name, "repo": repo_name})
             brief_projects.append({
                 "name": name,
                 "repo": repo_name,
-                "overview": history_line(self.forensics.get(repo_name)) if repo_name
-                else "No repository was given for this project.",
+                "overview": "",
                 "relevance": fit_text,
                 "build_status": status if repo_name else "unknown",
                 "claims": [{k: c[k] for k in ("claim", "status", "evidence", "note") if c.get(k) is not None}
@@ -127,13 +130,62 @@ class Interviewer:
         brief_projects.sort(key=lambda p: rank[p["name"]])
         self.projects.sort(key=lambda p: rank[p["name"]])
 
-        return {
-            "summary": self._summary(brief_projects),
+        # claims and statements are checked before the writer may cite them
+        self.checker.clean_brief({"projects": brief_projects})
+
+        # the LLM only words what the fact sheets already hold (see brief.py)
+        self.llm = make_llm()
+        writer = brief.Writer(self.llm, brief.redactor(self.resume), started=started)
+        by_name = {q["name"]: q for q in projects}
+        for p in brief_projects:
+            if p["repo"] is None:
+                p["overview"], p["overview_evidence"] = self._no_repo_overview(by_name[p["name"]])
+            else:
+                p["overview"], p["overview_evidence"] = writer.overview(p["name"], self.sheets[p["name"]])
+        headlines = {name: relevance.headline(fit) for name, fit in self.fit.items()}
+        summary, summary_evidence = writer.summary(
+            brief.summary_facts(brief_projects, self.sheets, self.claims), brief_projects, self.job, headlines)
+
+        reply = {
+            "summary": summary,
+            "summary_evidence": summary_evidence,
             "projects": brief_projects,
             "plan": [{"area": a, "focus": "To be planned from the evidence."} for a in AREAS],
         }
+        self.checker.clean_brief(reply)
+        log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
+        return reply
+
+    def _facts(self, repo_name):
+        """The fact sheet of a repo, with every fact's evidence checked; facts left bare are dropped."""
+        repo = self.repos.get(repo_name) if repo_name else None
+        built = self.builds.get(repo_name) if repo_name else None
+        sheet = []
+        try:
+            if repo is not None:
+                facts = self.forensics[repo_name]
+                cand = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
+                sheet = factsheet.project_facts(repo, facts, built, self.index, cand)
+            elif built and built.get("evidence"):
+                sheet = [factsheet.fact("build", built["summary"], built["evidence"])]
+        except Exception as exc:     # the brief must still come out
+            log("fact sheet failed for %s: %s" % (repo_name, exc))
+        out = []
+        for f in sheet:
+            f["evidence"] = self.checker.clean(f["evidence"], "%s %s fact" % (repo_name, f["kind"]))
+            if f["evidence"]:
+                out.append(f)
+        return out
+
+    def _no_repo_overview(self, project):
+        header = project.get("header")
+        if header and self.checker.problem({"type": "resume", "quote": header}) is None:
+            return ('No repository was given for this project. The resume describes it as: "%s"' % header,
+                    [{"type": "resume", "quote": header}])
+        return "No repository was given for this project.", []
 
     def _read_job(self, job_description):
+        """Parses the job description into self.job and returns its text."""
         text = ""
         try:
             with open(job_description["path"], encoding="utf-8", errors="replace") as f:
@@ -143,7 +195,8 @@ class Interviewer:
         job = jd.parse(text)
         log("job: %r, %d requirements%s" % (job["title"], len(job["requirements"]),
                                             ", vague: " + "; ".join(job["vague_reasons"]) if job["vague"] else ""))
-        return job
+        self.job = job
+        return text
 
     def _relevance(self, name, repo_name, statements):
         """Score the project against the job; returns the relevance text, adds a statement."""
@@ -161,26 +214,9 @@ class Interviewer:
             return "Relevance to the job could not be computed."
         st = relevance.statement(self.fit[name], self.job["requirements"], repo_name)
         if st:
+            st["kind"] = "relevance"
             statements.append(st)
         return relevance.text(self.fit[name], self.job["title"])
-
-    def _summary(self, brief_projects):
-        """A plain summary until the brief writer exists (day 8)."""
-        counts = {"verified": 0, "contradicted": 0, "unverifiable": 0}
-        for p in brief_projects:
-            for c in p["claims"]:
-                counts[c["status"]] += 1
-        parts = ["%d project%s from the resume, checked against %d requirement%s of the job" % (
-            len(brief_projects), "" if len(brief_projects) == 1 else "s",
-            len(self.job["requirements"]), "" if len(self.job["requirements"]) == 1 else "s")]
-        if brief_projects:
-            parts.append("most relevant: %s" % brief_projects[0]["name"])
-        parts.append("resume claims: %d verified, %d contradicted, %d unverifiable" % (
-            counts["verified"], counts["contradicted"], counts["unverifiable"]))
-        text = "; ".join(parts) + "."
-        if self.job["vague"]:
-            text += " The job description is vague (%s), so relevance is rough." % "; ".join(self.job["vague_reasons"])
-        return text[:1].upper() + text[1:]
 
     def _resume_projects(self, resume_arg, repos):
         """Resume projects with their repo. Falls back to one project per repo."""
@@ -190,6 +226,7 @@ class Interviewer:
                 text = f.read()
         except (OSError, KeyError, TypeError) as exc:
             log("resume could not be read: %s" % exc)
+        self.resume_text = text
         self.resume = resume.parse(text)
         found = self.resume["projects"]
         if self.resume["injection"]:
