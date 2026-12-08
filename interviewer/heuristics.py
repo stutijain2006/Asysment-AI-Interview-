@@ -429,6 +429,34 @@ LABEL_WEIGHT = 0.7
 RELEVANCE_LEVELS = ((0.6, "strong"), (0.35, "partial"), (0.0, "weak"))
 
 
+# ---- fact sheet and brief writer (day 8) ----
+
+README_MAX_LINES = 6       # README lines quoted as "what the project is"
+FACT_MAX_PARTS = 3         # largest code files listed with what they define
+FACT_MAX_SYMBOLS = 6       # names shown per file
+FACT_MAX_FIXES = 3         # bug-fix commits named in one fact
+
+# the LLM writes the overview and the summary from numbered facts; each sentence
+# must name its facts and pass the checks in brief.py, else it is dropped
+BRIEF_OVERVIEW_SENTENCES = 3
+BRIEF_SUMMARY_SENTENCES = 5
+BRIEF_SENTENCE_CHARS = 260
+BRIEF_SUMMARY_FACTS = 24   # facts given to the summary call, most important first
+BRIEF_MAX_EVIDENCE = 8     # evidence objects kept for one overview or the summary
+# no LLM call is started after this many seconds of start(); the template text is used
+BRIEF_LLM_BUDGET = 300
+# the brief describes, it does not accuse: a sentence with one of these is dropped
+BRIEF_BANNED = re.compile(
+    r"\b(cheat\w*|fake\w*|plagiar\w*|fraud\w*|lie[sd]?|lying|liar|dishonest\w*|stole|stolen|steal\w*|"
+    r"copied|copy-pasted|not the (real )?author|did not (write|build)|didn't (write|build)|"
+    r"suspicious\w*|guilty|deceiv\w*|decept\w*)\b", re.IGNORECASE)
+# nor does it guess what a fact means: the facts are restated, the report draws conclusions
+BRIEF_GUESS = re.compile(
+    r"\b(suggest(s|ing)?|indicat\w*|likely|unlikely|probabl\w*|impl(y|ies|ying)|seem\w*|appears? to|"
+    r"presumabl\w*|possibl\w*|perhaps|despite|clearly|obviously|showing|demonstrat\w*|reflect\w*)\b",
+    re.IGNORECASE)
+
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -501,4 +529,11 @@ HEURISTICS = [
             "README are not used, so a contradicted claim cannot make a project look relevant. "
             "Relevance only orders projects; every project is still verified."
             % (PROBE_WEIGHT * 100, (1 - PROBE_WEIGHT) * 100)},
+    {"name": "brief_citations",
+     "value": {"overview_sentences": BRIEF_OVERVIEW_SENTENCES, "summary_sentences": BRIEF_SUMMARY_SENTENCES,
+               "sentence_chars": BRIEF_SENTENCE_CHARS},
+     "why": "The LLM only rewrites numbered facts into plain sentences. A sentence is kept only when it "
+            "names at least one fact, every number and quoted text in it occurs in the facts it names, "
+            "it has no accusing or guessing word and nothing flagged as injection. Otherwise it is dropped, and "
+            "if nothing is left a fixed template is used. Evidence that does not resolve is never sent."},
 ]

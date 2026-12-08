@@ -296,6 +296,12 @@ def level(score):
     return next(word for limit, word in RELEVANCE_LEVELS if score >= limit)
 
 
+def headline(result):
+    """(level word, must-have requirements shown, must-have requirements) of a project."""
+    must = [r for r in result["requirements"] if r["kind"] == "must"]
+    return level(result["score"]), sum(status(r) == "shown" for r in must), len(must)
+
+
 def score_project(reqs, ctx):
     rows = [score_requirement(r, ctx) for r in reqs]
     total = sum(REQUIREMENT_WEIGHT[r["kind"]] for r in rows)
