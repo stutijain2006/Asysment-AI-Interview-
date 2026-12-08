@@ -457,6 +457,31 @@ BRIEF_GUESS = re.compile(
     re.IGNORECASE)
 
 
+# ---- interview plan (day 9) ----
+
+# planned questions; the other slots of the 10 are kept for follow-ups and the interviewer's own
+PLAN_QUESTIONS = 7
+AREA_CAP = {"ownership": 4, "understanding": 2, "design_reasoning": 2, "job_fit": 2}
+# a second question of the same kind about the same project is worth this much less (variety)
+SAME_KIND_FACTOR = 0.8
+KIND_CAP = {"claim": 2, "decision": 2}     # every other kind at most once in a plan
+# how much a kind of question is worth: history questions a code reader cannot answer come first
+KIND_WEIGHT = {
+    "revert": 1.0, "claim": 0.95, "credit": 0.95, "missing_file": 0.9, "bulk": 0.9, "decision": 0.8,
+    "fix": 0.75, "team": 0.7, "build_error": 0.7, "own_commit": 0.65, "how": 0.6, "fit_missing": 0.55,
+    "fit_shown": 0.5, "extend": 0.5, "identity": 0.45, "what": 0.3,
+}
+PROJECT_FACTOR = (1.0, 0.85, 0.7)   # by relevance rank: the most relevant project gets most questions
+POINTS_BONUS = 0.1                  # the commit message says why: the answer can be compared with it
+HOW_MIN_LINES = 8                   # shorter functions make poor "walk me through" questions
+# ways of working, not features: "how would you add it to the project" makes no sense for them
+FIT_NOT_ADDABLE = ("Version control", "Debugging", "Design reasoning", "Documentation", "A complete program")
+# a commit subject that changes an approach or sets a number: material for a "why" question
+DECISION_SUBJECT = re.compile(
+    r"\binstead of\b|\brather than\b|\bswitch(es|ed)? to\b|\breplac\w*|\brewr(ite|ote|itten)\b|\brefactor\w*|"
+    r"\bmigrat\w*|\bby default\b|\bthreshold\b|\b\d+(\.\d+)?\s*(x|%|ms|records|threads|seconds|minutes)\b",
+    re.IGNORECASE)
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -536,4 +561,12 @@ HEURISTICS = [
             "names at least one fact, every number and quoted text in it occurs in the facts it names, "
             "it has no accusing or guessing word and nothing flagged as injection. Otherwise it is dropped, and "
             "if nothing is left a fixed template is used. Evidence that does not resolve is never sent."},
+    {"name": "interview_plan",
+     "value": {"planned": PLAN_QUESTIONS, "area_cap": AREA_CAP, "project_factor": list(PROJECT_FACTOR)},
+     "why": "%d of the 10 questions are planned, the rest are kept for follow-ups and the interviewer's own "
+            "questions. Every area gets at least one question and every project at least one besides the "
+            "opener. Questions about the history (reverts, changed approaches, bug fixes, the candidate's "
+            "own commits) weigh most, because the final code does not answer them; ownership questions come "
+            "from contradicted claims, bulk commits, removed credit and shared history. Weights are first "
+            "guesses, to be tuned on day 17." % PLAN_QUESTIONS},
 ]
