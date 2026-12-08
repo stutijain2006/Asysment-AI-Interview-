@@ -220,4 +220,7 @@ class Checker:
                 else:
                     self.log("statement of %s removed: no evidence left" % name)
             p["statements"] = kept
+        for item in brief.get("plan", []):
+            if "evidence" in item:
+                item["evidence"] = self.clean(item["evidence"], "plan")
         return brief

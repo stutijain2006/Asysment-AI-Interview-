@@ -6,25 +6,26 @@ the next days.
 """
 
 import os
+import re
 import sys
 import time
 
-from . import brief, build, claims, codeindex, evidence, factsheet, forensics, jd, llm, relevance, resume
+from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, jd, llm, planner, relevance,
+               resume)
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
 
-# placeholder questions until the planner exists (one per area)
-PLACEHOLDER_QUESTIONS = {
-    "understanding": "What does {project} do, and how does it work?",
-    "ownership": "Which part of {project} did you write yourself?",
-    "design_reasoning": "Why did you build {project} the way you did?",
-    "job_fit": "Which requirement of this job does {project} show best?",
-}
 
 
 def log(message):
     print(message, file=sys.stderr, flush=True)
+
+
+def same_question(a, b):
+    """True when two questions share at least half of their words."""
+    wa, wb = set(re.findall(r"\w+", (a or "").lower())), set(re.findall(r"\w+", (b or "").lower()))
+    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
 
 
 def make_llm():
@@ -57,6 +58,8 @@ class Interviewer:
         self.sheets = {}            # project name -> fact sheet (factsheet.project_facts)
         self.checker = None         # evidence.Checker, cleans every reply's evidence
         self.llm = None
+        self.plan = []              # planned questions (planner.plan), in interview order
+        self.suggested = None       # the last suggestion
 
     def start(self, resume, repos, job_description, build_results, mode):
         started = time.time()
@@ -146,15 +149,44 @@ class Interviewer:
         summary, summary_evidence = writer.summary(
             brief.summary_facts(brief_projects, self.sheets, self.claims), brief_projects, self.job, headlines)
 
+        self.plan = self._plan(brief_projects, by_name)
         reply = {
             "summary": summary,
             "summary_evidence": summary_evidence,
             "projects": brief_projects,
-            "plan": [{"area": a, "focus": "To be planned from the evidence."} for a in AREAS],
+            "plan": planner.plan_items(self.plan),
         }
         self.checker.clean_brief(reply)
         log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
         return reply
+
+    def _plan(self, brief_projects, by_name):
+        """The interview plan from the question bank; every question's evidence checked."""
+        t0 = time.time()
+        rows = []
+        for p in brief_projects:
+            repo_name = p["repo"]
+            facts = self.forensics.get(repo_name) if repo_name else None
+            rows.append({
+                "name": p["name"], "repo_obj": self.repos.get(repo_name) if repo_name else None,
+                "facts": facts, "built": self.builds.get(repo_name) if repo_name else None,
+                "sheet": self.sheets.get(p["name"], []), "claims": p["claims"], "fit": self.fit.get(p["name"]),
+                "cand": resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
+                if facts else [],
+                "header": by_name[p["name"]].get("header"),
+            })
+            if rows[-1]["repo_obj"] is None:
+                rows[-1]["facts"] = None
+        try:
+            chosen, bank = planner.plan(rows, self.index, self.job)
+        except Exception as exc:     # the brief must still come out
+            log("planner failed: %s" % exc)
+            return []
+        for q in chosen:
+            q["evidence"] = self.checker.clean(q["evidence"], "plan %s" % q["kind"])
+        log("plan: %d of %d questions in %.2f s: %s" % (len(chosen), len(bank), time.time() - t0,
+                                                         ", ".join("%s/%s" % (q["area"], q["kind"]) for q in chosen)))
+        return chosen
 
     def _facts(self, repo_name):
         """The fact sheet of a repo, with every fact's evidence checked; facts left bare are dropped."""
@@ -264,19 +296,24 @@ class Interviewer:
         n = len(self.turns)
         if n >= MAX_QUESTIONS:
             return {"question": None, "reason": "Question limit reached."}
-        if self.mode == "ai_only" and n >= len(AREAS):
-            return {"question": None, "reason": "Every area got one question."}
-
-        area = AREAS[n % len(AREAS)]
-        project = self.projects[n % len(self.projects)]["name"] if self.projects else "your project"
-        return {
-            "question": PLACEHOLDER_QUESTIONS[area].format(project=project),
-            "reason": "Placeholder question for the %s area." % area,
-            "area": area,
-        }
+        nxt = next((q for q in self.plan if not q.get("used")), None)
+        self.suggested = nxt
+        if nxt is None:
+            reason = "Every planned question was asked."
+            if self.mode == "copilot":
+                reason += " Ask your own question or end the interview."
+            return {"question": None, "reason": reason}
+        out = {"question": nxt["question"], "reason": nxt["reason"], "area": nxt["area"],
+               "project": nxt["project"]}
+        if nxt["evidence"]:
+            out["evidence"] = nxt["evidence"]
+        return out
 
     def asked(self, question):
         self.current_question = question
+        # the suggestion counts as asked when the interviewer kept most of its words
+        if self.suggested is not None and same_question(question, self.suggested["question"]):
+            self.suggested["used"] = True
         return {}
 
     def record(self, candidate_answer):
