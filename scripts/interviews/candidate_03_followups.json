@@ -1,0 +1,15 @@
+{
+  "notes_after_each_turn": true,
+  "turns": [
+    {"question": null, "answer": "Parcel Tracker is a small REST API for tracking parcels, like a courier would use. You create a parcel, get a tracking code back, and add events like picked up or delivered."},
+    {"question": null, "answer": "There was a bug with the status. I fixed it."},
+    {"question": null, "answer": "after seeding, the list with status=created showed parcels that the detail view said were picked up. occurred_at only has seconds and the seed adds events in the same second, so they tie, and ORDER BY occurred_at DESC LIMIT 1 gave the oldest of the tied rows. now both queries break ties with the event id."},
+    {"question": "How did you test the Parcel Tracker API, and which tests would you add next?", "answer": "There are store tests that use a temp sqlite database and api tests that start the server on a free port and call it with urllib. Next I would add tests for bad input, like an unknown status or a missing tracking code, and for two events in the same second."},
+    {"question": null, "answer": "I moved the code into a package."},
+    {"question": null, "answer": "The hard part was getting rid of the global DB_PATH: the server object carries db_path now, and the tests needed their own temp database. I first tried to keep app.py working as a wrapper but the imports went in a circle, so I moved it to parceltrack/server.py and run it with python -m parceltrack."},
+    {"question": null, "answer": ""},
+    {"question": null, "answer": "The cache only knew about events that came in through the server process. I added an event from a python shell with db.add_event and GET kept returning the old status until I restarted. Fixing that was a lot for nothing because a lookup by tracking code is under a millisecond with the UNIQUE index, so I took it out."},
+    {"question": null, "answer": "There are two tables, parcels and events. events has parcel_id as a foreign key, and an index on parcel_id, occurred_at, id gets the latest event fast. Before production I would turn on foreign keys in sqlite and move to PostgreSQL if more than one process writes."},
+    {"question": null, "answer": "I would put a small http.server handler in front of the ledger with POST /expenses and GET /balances returning JSON, and room.json would become a sqlite file so two requests do not overwrite each other."}
+  ]
+}
