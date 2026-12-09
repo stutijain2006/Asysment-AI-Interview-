@@ -38,6 +38,16 @@ class LLM:
             )
         return self._llama
 
+    def on_gpu(self):
+        """True when layers are offloaded and this llama.cpp build can use a GPU."""
+        if self.gpu_layers == 0:
+            return False
+        try:
+            import llama_cpp
+            return bool(llama_cpp.llama_supports_gpu_offload())
+        except Exception:
+            return False
+
     def chat(self, system, user, max_tokens=512, schema=None):
         """One chat turn. Returns the parsed object when a schema is given, else the text."""
         kwargs = {}
