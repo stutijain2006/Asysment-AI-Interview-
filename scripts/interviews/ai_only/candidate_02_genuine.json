@@ -1,0 +1,15 @@
+{
+  "notes_after_each_turn": true,
+  "turns": [
+    {"question": null, "answer": "Food ordering backend for the campus canteen. SE Lab (CS304) mini project, group 7. A student sees the menu, places an order, pays from the canteen wallet and collects the food when it is ready. The canteen staff move the order from \"preparing\" to \"ready\", and the student gets a message in the inbox. No more standing in the token queue."},
+    {"question": null, "answer": "Uses com.sun.net.httpserver from the JDK. Json is a tiny writer, enough for our replies. Repository check of the claim: 'complete', but the candidate added 23% of the repo's lines (Thenmozhi Selvam 38%, Sharvari Kulkarni 24%, the candidate 23%, Imtiaz Laskar 15%). Repository check of the claim: the matching lines in Main.java, ApiServer.java, Wallet.java were written by Thenmozhi Selvam 75%, the candidate 12%, Imtiaz Laskar 11%, Sharvari Kulkarni 2%."},
+    {"question": null, "answer": "POST /orders/{id}/status for the canteen staff every handler now goes through route(), which turns bad input (IllegalArgumentException, this includes NumberFormatException) into 400 and closes the exchange a missing form field gave a. Repository check of the claim: the matching lines in ApiServer.java, PaymentService.java, Wallet.java were written by Thenmozhi Selvam 54%, Imtiaz Laskar 28%, the candidate 14%, Sharvari Kulkarni 4%."},
+    {"question": null, "answer": "250 between 3 people is 83.33 each, 1 paisa was lost and the balances did not add up to zero, so settle left somebody with 0.01. now the leftover paise go one each to the first sharers in name order. not perfectly fair but it is 1 or 2 paise and the total is right."},
+    {"question": null, "answer": "The job asks for: SQL basics: simple queries and joins. I did it because the old way was wrong and caused problems, so this is safer. I would add a database and a cache instead, so that it would handle far more users and data."},
+    {"question": null, "answer": "It is scaling Campus Eats to a hundred times more users at the same time and I wrote the main part of it. I did it because the old way was wrong and caused problems, so this is safer. I would add a database and a cache instead, so that it would handle far more users and data."},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"}
+  ]
+}

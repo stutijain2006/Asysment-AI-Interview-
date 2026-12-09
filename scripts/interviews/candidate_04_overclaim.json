@@ -8,7 +8,6 @@
     {"question": null, "answer": "It reads the access log line by line and splits each line into the client, the time, the method, the path, the status and the size. Lines that do not match the format are counted as bad lines instead of stopping the run."},
     {"question": null, "answer": "A bad request body crashed the handler and the client got nothing back. Now the body is validated and a 400 with a JSON error comes back instead."},
     {"question": null, "answer": ""},
-    {"question": null, "answer": "A single bad line stopped the whole run with a traceback, and real logs always have a few broken lines. Now the parser skips a line that does not match, counts it, and the report prints how many lines were skipped."},
     {"question": null, "answer": "I would replace the dict with a notes table in PostgreSQL, use psycopg with a connection pool, and keep the same handlers, so the notes survive a restart."}
   ]
 }
