@@ -1,31 +1,26 @@
 """The seven harness methods.
 
 start() runs the evidence engine and writes the brief and the plan; record()
-judges each answer against the question that was asked (judge.py). Follow-ups,
-the report rules and ranking get plugged in here over the next days.
+judges each answer against the question that was asked (judge.py); interview.py
+decides follow-ups, what to suggest next and the live notes. The report rules
+and ranking get plugged in here over the next days.
 """
 
 import os
-import re
 import sys
 import time
 
-from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, jd, judge, llm, planner,
-               relevance, resume)
+from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, interview, jd, judge, llm,
+               planner, relevance, resume)
 
-MAX_QUESTIONS = 10
-AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
+same_question = interview.same_question
+MAX_QUESTIONS = interview.MAX_QUESTIONS
+AREAS = interview.AREAS
 
 
 
 def log(message):
     print(message, file=sys.stderr, flush=True)
-
-
-def same_question(a, b):
-    """True when two questions share at least half of their words."""
-    wa, wb = set(re.findall(r"\w+", (a or "").lower())), set(re.findall(r"\w+", (b or "").lower()))
-    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
 
 
 def make_llm():
@@ -44,7 +39,6 @@ class Interviewer:
     def __init__(self):
         self.mode = "copilot"
         self.projects = []
-        self.turns = []
         self.current_question = None
         self.forensics = {}
         self.builds = {}
@@ -59,7 +53,7 @@ class Interviewer:
         self.checker = None         # evidence.Checker, cleans every reply's evidence
         self.llm = None
         self.plan = []              # planned questions (planner.plan), in interview order
-        self.suggested = None       # the last suggestion
+        self.state = interview.Interview([])     # suggest / asked / record / notes state, made in start()
         self.judge = None           # judge.Judge, made at the end of start()
         self.current = None         # the question being answered: a planned one or judge.own_question()
 
@@ -161,6 +155,7 @@ class Interviewer:
         self.checker.clean_brief(reply)
         self.judge = judge.Judge(self.llm, brief.redactor(self.resume), self.repos, self.index,
                                  projects=self.projects)
+        self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects})
         log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
         return reply
 
@@ -297,11 +292,9 @@ class Interviewer:
             return claims.check_project(project, None, None, [], [])
 
     def suggest(self):
-        n = len(self.turns)
-        if n >= MAX_QUESTIONS:
+        if len(self.state.turns) >= MAX_QUESTIONS:
             return {"question": None, "reason": "Question limit reached."}
-        nxt = next((q for q in self.plan if not q.get("used")), None)
-        self.suggested = nxt
+        nxt = self.state.next()
         if nxt is None:
             reason = "Every planned question was asked."
             if self.mode == "copilot":
@@ -314,24 +307,21 @@ class Interviewer:
         return out
 
     def asked(self, question):
-        self.current_question = question
         # the suggestion counts as asked when the interviewer kept most of its words; the answer is then
         # judged with the plan's record, against the words that were actually asked
-        if self.suggested is not None and same_question(question, self.suggested["question"]):
-            self.suggested["used"] = True
-            self.current = self.suggested
-        else:
-            self.current = self._own_question(question)
+        self.current_question = question
+        self.current = self.state.on_asked(question, self._own_question)
         return {}
 
     def _own_question(self, question):
         last = None
-        if self.turns:
-            last = next((p for p in self.projects if p["name"] == self.turns[-1]["judged"].get("project")), None)
+        if self.state.turns:
+            last = next((p for p in self.projects if p["name"] == self.state.turns[-1]["judged"].get("project")),
+                        None)
         return judge.own_question(question, self.projects, last, self.job, self.repos)
 
     def record(self, candidate_answer):
-        turn = len(self.turns) + 1
+        turn = len(self.state.turns) + 1
         question = self.current_question or ""
         q = self.current or self._own_question(question)
         self.checker.add_answer(turn, candidate_answer)
@@ -340,37 +330,36 @@ class Interviewer:
         except Exception as exc:     # a judging bug must not stop the interview
             log("judge failed on turn %d: %s" % (turn, exc))
             res = {"turn": turn, "project": q.get("project"), "area": q["area"], "level": None,
-                   "status": "error", "assessment": "The answer was recorded but could not be judged.",
+                   "question_level": q["level"], "status": "error",
+                   "assessment": "The answer was recorded but could not be judged.",
                    "evidence": [], "matches": [], "insists": None, "record": [], "unconfirmed": False}
         res["evidence"] = self.checker.clean(res["evidence"], "turn %d" % turn)
-        self.turns.append({"question": question, "answer": candidate_answer, "plan": q, "judged": res})
+        try:
+            follow_up = self.state.on_judged(question, candidate_answer, q, res)
+        except Exception as exc:     # same rule for the state machine
+            log("interview state failed on turn %d: %s" % (turn, exc))
+            follow_up = None
+        if follow_up:
+            self.state.pending["evidence"] = self.checker.clean(self.state.pending["evidence"],
+                                                                "follow-up %d" % turn)
+            log(self.state.pending["reason"])
         self.current_question, self.current = None, None
-        reply = {"assessment": res["assessment"], "follow_up": None}
+        reply = {"assessment": res["assessment"], "follow_up": follow_up}
         if res["evidence"]:
             reply["evidence"] = res["evidence"]
         return reply
 
     def notes(self):
-        """Verified / unclear per judged turn. An answer that insists on what the repository does not show stays
-        unclear: the report decides what it means, a note does not accuse."""
-        out = {"verified": [], "contradicted": [], "unclear": []}
-        for t in self.turns:
-            r = t["judged"]
-            where = "Turn %d (%s, %s)" % (r["turn"], r["area"].replace("_", " "), r.get("project") or "no project")
-            ev = r["evidence"]
-            if r.get("insists"):
-                out["unclear"].append({"text": "%s: the answer insists on a claim the repository does not show; "
-                                               "worth a follow-up." % where, "evidence": ev})
-            elif r["level"] and not r.get("unconfirmed") and ev:
-                extra = " and agrees with the record" if r.get("matches") else ""
-                out["verified"].append({"text": "%s: level %d, %s%s." % (
-                    where, r["level"], judge.LEVEL_WORDS[r["level"]], extra), "evidence": ev})
-            elif r["level"]:
-                out["unclear"].append({"text": "%s: level %d, but the reason is not confirmed by the history." % (
-                    where, r["level"]), "evidence": ev})
-            else:
-                out["unclear"].append({"text": "%s: no level (%s)." % (where, r["status"].replace("_", " ")),
-                                       "evidence": ev})
+        """See interview.Interview.notes: no LLM, rendered from the judged turns and the claim checks."""
+        out = self.state.notes()
+        for key in ("verified", "contradicted"):
+            kept = []
+            for n in out[key]:
+                n["evidence"] = self.checker.clean(n["evidence"], "note")
+                (kept if n["evidence"] else out["unclear"]).append(n)
+            out[key] = kept
+        for n in out["unclear"]:
+            n["evidence"] = self.checker.clean(n["evidence"], "note")
         return out
 
     def report(self):
