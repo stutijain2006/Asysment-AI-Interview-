@@ -184,6 +184,22 @@ def own_question(text, projects, last=None, job=None, repos=None):
 
 # ---- the answer ----
 
+def clip_prefix(text, most):
+    """The start of text, at most `most` characters, cut at a space: still an exact substring."""
+    if len(text) <= most:
+        return text
+    cut = text[:most]
+    return cut[:cut.rfind(" ")] if " " in cut[most // 2:] else cut
+
+
+DATA_TAG = re.compile(r"<(/?)\s*data\s*>", re.IGNORECASE)
+
+
+def untag(text):
+    """A <data> or </data> inside copied text, made harmless: "<data>" -> "< data >"."""
+    return DATA_TAG.sub(lambda m: "< %sdata >" % m.group(1), text or "")
+
+
 def split_answer(answer):
     """(kept text, flagged sentences, reason) of an answer, whitespace normalised.
 
@@ -194,14 +210,14 @@ def split_answer(answer):
     parts = split_sentences(text)
     kept, flagged, reason = [], [], None
     for s in parts:
-        why = injection.check_text(s)
+        why = injection.check_answer(s)
         if why:
             flagged.append(s)
             reason = reason or why
         else:
             kept.append(s)
     if kept and not flagged:
-        why = injection.check_text(text)
+        why = injection.check_answer(text)
         if why:
             return "", kept, why
     return " ".join(kept), flagged, reason
@@ -451,17 +467,19 @@ class Judge:
     # ---- one call ----
 
     def prompt(self, question, q, items, header, code, answer):
+        """The user message. Everything copied from the repository or the candidate goes inside <data>; a data tag
+        inside that text is broken up so it cannot close the block early."""
         parts = ["QUESTION (asked in the interview): %s" % self.redact(question)]
         if q.get("project"):
             parts.append("It is about the project %s: %s." % (q["project"], self.redact(q.get("focus") or "")))
         parts.append("\n<data>")
         if items or header:
             parts.append("RECORD (from the repository history, README, build and checks):")
-            parts += header
-            parts += ["%s: %s" % (it["id"], it["text"]) for it in items]
+            parts += [untag(h) for h in header]
+            parts += ["%s: %s" % (it["id"], untag(it["text"])) for it in items]
         if code:
-            parts.append("CODE C (%s):\n```\n%s\n```" % (code[0], code[1]))
-        parts.append("ANSWER:\n%s\n</data>" % clip(self.redact(answer), JUDGE_ANSWER_CHARS))
+            parts.append("CODE C (%s):\n```\n%s\n```" % (code[0], untag(code[1])))
+        parts.append("ANSWER:\n%s\n</data>" % untag(clip(self.redact(answer), JUDGE_ANSWER_CHARS)))
         return "\n".join(parts)
 
     @staticmethod
@@ -555,6 +573,9 @@ class Judge:
         ev = []
         if res["quote"]:
             ev.append({"type": "answer", "turn": turn, "quote": res["quote"]})
+        elif res["status"] == "flagged" and flagged:
+            # the left-out text itself, so the notes and the report can show what was ignored
+            ev.append({"type": "answer", "turn": turn, "quote": clip_prefix(flagged[0], JUDGE_QUOTE_CHARS)})
         if res["status"] not in ("empty", "flagged"):
             for i in res["matches"]:
                 ev += by_id[i]["evidence"]
