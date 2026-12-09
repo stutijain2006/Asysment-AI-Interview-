@@ -87,5 +87,5 @@ would no longer line up; for model runs use the persona cases in `scripts/judge_
   wording could come with the efficiency pass (day 18) if the 20 s budget allows.
 - The step-down for a plain project question ("what does that part of X do") is vague; it only
   comes after an answer with no level.
-- "Clear" only affects which planned questions are skipped. The AI-only stop rule (stop when every
-  area is resolved) is day 12.
+- "Clear" and the AI-only stop rule were extended on day 12: doc/ai_only.md (an answer at level 1
+  no longer clears an area, and the next suggestion skips ahead to an area that is not resolved).
