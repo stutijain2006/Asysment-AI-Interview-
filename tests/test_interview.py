@@ -1,0 +1,171 @@
+"""Tests for the interview state: follow-ups, budget, re-planning and notes.
+
+    python3 -m unittest discover -s tests -v
+"""
+
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from interviewer import interview  # noqa: E402
+from interviewer.interview import Interview, follow_up  # noqa: E402
+
+SHA = "9400b2b" + "0" * 33
+OTHER = "ccfd2fa" + "0" * 33
+
+
+def q(kind, area, level, project="Parcel", weight=0.5, sha=None, text=None):
+    ev = [{"type": "commit", "repo": "parcel", "commit": sha}] if sha else []
+    return {"kind": kind, "area": area, "level": level, "project": project, "weight": weight,
+            "key": "%s:%s" % (kind, sha) if sha else kind, "focus": kind, "evidence": ev, "points": [],
+            "question": text or 'In %s, commit %s "fix: wrong status": %s question?' % (project, (sha or "")[:7], kind),
+            "reason": "planned"}
+
+
+def res(turn, question, level, status="judged", unconfirmed=False, insists=None, matches=()):
+    return {"turn": turn, "project": question["project"], "area": question["area"], "level": level,
+            "question_level": question["level"], "status": status, "unconfirmed": unconfirmed, "insists": insists,
+            "matches": list(matches), "evidence": [{"type": "answer", "turn": turn, "quote": "an answer"}]}
+
+
+def plan():
+    return [q("what", "understanding", 1, weight=0.3),
+            q("fix", "understanding", 2, weight=0.85, sha=SHA),
+            q("own_commit", "ownership", 2, weight=0.65, sha=OTHER),
+            q("revert", "design_reasoning", 3, weight=1.0, sha=OTHER),
+            q("extend", "design_reasoning", 4, weight=0.5, text="What breaks first with a hundred times the data?"),
+            q("fit_shown", "job_fit", 3, weight=0.55, text="The job asks for SQL. How does schema.sql work?"),
+            q("fit_missing", "job_fit", 4, weight=0.5, text="The job asks for REST. How would you add it?")]
+
+
+def run_turn(state, answer_res, asked=None):
+    s = state.next()
+    question = asked if asked is not None else s["question"]
+    cur = state.on_asked(question, lambda text: dict(q("own", "design_reasoning", 4, text=text), kind="own"))
+    r = answer_res(len(state.turns) + 1, cur)
+    return cur, state.on_judged(question, "answer", cur, r)
+
+
+class FollowUpTest(unittest.TestCase):
+
+    def test_unconfirmed_history_answer_asks_for_a_detail_of_the_time(self):
+        fix = q("fix", "understanding", 2, sha=SHA)
+        text, level, why = follow_up(fix, res(1, fix, 1, unconfirmed=True))
+        self.assertTrue(text.startswith('About commit 9400b2b "fix: wrong status" in Parcel: '))
+        self.assertIn("notice", text)
+        self.assertEqual(level, 2)
+
+    def test_level_gap_asks_for_the_missing_piece(self):
+        rv = q("revert", "design_reasoning", 3, sha=OTHER)
+        text, _, why = follow_up(rv, res(1, rv, 2, matches=["R1"]))
+        self.assertIn("revert it instead of fixing it", text)
+        self.assertIn("level 2 of a level 3", why)
+        ex = q("extend", "design_reasoning", 4)
+        self.assertIn("which one change", follow_up(ex, res(1, ex, 2))[0].lower())
+
+    def test_insisting_on_a_claim(self):
+        c = q("claim", "ownership", 2, text='The resume says "Redis caching". Which part is that?')
+        text, _, _ = follow_up(c, res(1, c, 2, insists=True))
+        self.assertTrue(text.startswith('About the resume claim "Redis caching": '))
+        self.assertIn("which file or commit", text)
+
+    def test_no_level_steps_down_or_stops(self):
+        what = q("what", "understanding", 1)
+        self.assertIsNone(follow_up(what, res(1, what, None, status="empty")))
+        fix = q("fix", "understanding", 2, sha=SHA)
+        text, level, _ = follow_up(fix, res(1, fix, None, status="off_topic"))
+        self.assertIn("what did that change do", text)
+        self.assertEqual(level, 1)
+
+    def test_clear_answer_has_no_follow_up(self):
+        fix = q("fix", "understanding", 2, sha=SHA)
+        self.assertIsNone(follow_up(fix, res(1, fix, 2, matches=["R1"])))
+
+
+class InterviewTest(unittest.TestCase):
+
+    def test_follow_up_is_suggested_next_and_judged_on_the_parent(self):
+        st = Interview(plan())
+        run_turn(st, lambda t, c: res(t, c, 1))                              # what: clear
+        cur, fu = run_turn(st, lambda t, c: res(t, c, 1, unconfirmed=True))  # fix: unconfirmed
+        self.assertIsNotNone(fu)
+        nxt = st.next()
+        self.assertEqual(nxt["question"], fu)
+        self.assertEqual(nxt["follow_up_of"], 2)
+        self.assertEqual((nxt["kind"], nxt["level"], nxt["key"]), ("fix", 2, cur["key"]))
+        self.assertTrue(nxt["reason"].startswith("Follow-up to turn 2"))
+        # a follow-up gets no follow-up of its own
+        _, fu2 = run_turn(st, lambda t, c: res(t, c, 1, unconfirmed=True))
+        self.assertIsNone(fu2)
+        self.assertEqual(st.next()["kind"], "own_commit")
+
+    def test_follow_up_not_asked_is_dropped(self):
+        st = Interview(plan())
+        run_turn(st, lambda t, c: res(t, c, None, status="empty"))           # level 1: no follow-up
+        _, fu = run_turn(st, lambda t, c: res(t, c, None, status="empty"))
+        self.assertIsNotNone(fu)
+        run_turn(st, lambda t, c: res(t, c, 4), asked="Tell me about the tests you wrote for the parser module.")
+        self.assertIsNone(st.pending)
+        self.assertEqual(st.next()["kind"], "own_commit")
+
+    def test_at_most_follow_up_max_and_ten_questions(self):
+        st = Interview(plan())
+        suggested = 0
+        while st.next() is not None:
+            suggested += 1
+            run_turn(st, lambda t, c: res(t, c, None, status="no_level"))
+        self.assertEqual(st.follow_ups, interview.FOLLOW_UP_MAX)
+        self.assertLessEqual(len(st.turns), interview.MAX_QUESTIONS)
+        self.assertEqual(suggested, len(st.turns))
+        # every area was asked even though the follow-ups and the plan do not all fit
+        self.assertEqual({t["plan"]["area"] for t in st.turns}, set(interview.AREAS))
+
+    def test_trim_drops_clear_areas_first_and_keeps_coverage(self):
+        p = plan() + [q("decision", "design_reasoning", 3, weight=0.8, sha=SHA)]
+        st = Interview(p)
+        own = 0
+        while st.next() is not None:
+            asked = None
+            if own < 3 and len(st.turns) >= 1:
+                asked, own = "Own question number %d about the parser and its tests?" % own, own + 1
+            run_turn(st, lambda t, c: res(t, c, c["level"]), asked=asked)
+        areas = {t["plan"]["area"] for t in st.turns}
+        self.assertEqual(areas, set(interview.AREAS))
+        skipped = [x for x in p if x.get("skipped")]
+        self.assertTrue(skipped)
+        self.assertEqual(len(st.turns), interview.MAX_QUESTIONS)
+
+    def test_own_question_replaces_a_covered_planned_question(self):
+        st = Interview(plan())
+        run_turn(st, lambda t, c: res(t, c, 1))
+        # an own extend question answered at level 4 covers the planned extend question, not the revert
+        run_turn(st, lambda t, c: res(t, c, 4), asked="What breaks first in Parcel with far more users?")
+        p = {x["kind"]: x for x in st.plan}
+        self.assertIn("turn 2", p["extend"]["skipped"])
+        self.assertFalse(p["revert"].get("skipped"))
+        self.assertNotIn("extend", [x["kind"] for x in st.queue()])
+
+    def test_notes(self):
+        claim = {"claim": "Redis caching", "status": "contradicted", "note": "only a TODO; 0 of 1 words found",
+                 "evidence": [{"type": "code", "repo": "parcel", "path": "README.md", "start_line": 3, "end_line": 3}]}
+        c = q("claim", "ownership", 2, text='The resume says "Redis caching". Which part is that?')
+        c["key"] = "claim:Redis caching"
+        st = Interview([c] + plan(), claims={"Parcel": [claim]})
+        n = st.notes()
+        self.assertEqual(n["contradicted"], [])
+        self.assertTrue(any("Not discussed" in x["text"] for x in n["unclear"]))
+        self.assertEqual(sum("not asked yet" in x["text"] for x in n["unclear"]), 4)
+        run_turn(st, lambda t, cur: res(t, cur, 2, insists=False))
+        n = st.notes()
+        self.assertEqual(len(n["contradicted"]), 1)
+        self.assertIn("agrees it is not there", n["contradicted"][0]["text"])
+        self.assertNotIn("0 of 1 words", n["contradicted"][0]["text"])
+        self.assertEqual(n["contradicted"][0]["evidence"][0]["type"], "answer")
+        self.assertEqual(sum("not asked yet" in x["text"] for x in n["unclear"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

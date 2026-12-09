@@ -1,0 +1,302 @@
+"""The interview state: what to suggest next, follow-ups, and the live notes.
+
+The plan from start() is a queue. After each judged answer the state decides:
+
+- deepen: the answer stayed below the question's level, is not confirmed by the
+  history, insists on a claim the repository does not show, or gave nothing. The
+  follow-up goes back to `record` and is the next suggestion. At most one per
+  question and FOLLOW_UP_MAX per interview, never a follow-up of a follow-up.
+- move on: the answer reached the question's level. No follow-up; the area counts
+  as clear once it has such an answer and nothing open.
+- re-plan: an interviewer's own question that was answered at the level of a
+  planned question about the same project and area replaces it.
+
+The budget is MAX_QUESTIONS turns. When the queue is longer than the turns left,
+planned questions of clear areas go first, then the lowest weight, but never the
+last question of an area that has not been asked yet. No LLM anywhere here.
+"""
+
+import re
+
+from . import judge
+from .heuristics import FOLLOW_UP_MAX, JUDGE_HISTORY_KINDS
+
+MAX_QUESTIONS = 10
+AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
+SHA = re.compile(r"\b([0-9a-f]{7})[0-9a-f]{0,33}\b")
+SUBJECT = re.compile(r'"[^"]{3,150}"')     # the commit subject or claim a planned question quotes
+
+
+def same_question(a, b):
+    """True when two questions share at least half of their words."""
+    wa, wb = set(re.findall(r"\w+", (a or "").lower())), set(re.findall(r"\w+", (b or "").lower()))
+    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.5
+
+
+# ---- follow-up questions ----
+
+# what a history question's answer is missing, by kind: (wants the reason, wants the history detail)
+UNCONFIRMED = {
+    "fix": "How did you first notice that bug: what did you see when it happened, and where in the code was "
+           "the cause?",
+    "revert": "What happened while that change was in, before you reverted it?",
+    "decision": "What went wrong with the old way in practice that made you change it?",
+    "own_commit": "What did not work at first in that change, and what did you try before the final version?",
+}
+WANT_HOW = {
+    "fix": "What exactly was causing the bug, and what did you change in the code to fix it?",
+    "claim": "Which file or commit has that, and how does it work?",
+    "credit": "Which files or features did you write yourself, and how do they work?",
+    "bulk": "Which parts of that commit did you write first, and how did they work before the rest was added?",
+    "team": "Which files are yours, and how does your part work?",
+    "own_commit": "Which part of that change was hardest, and how does it work now?",
+    "missing_file": "What exactly did that file contain: which functions or settings?",
+    "build_error": "What in the code or the setup causes that error, step by step?",
+    "how": "Can you walk me through it step by step: what comes in, what happens to it, what comes out?",
+}
+WANT_WHY = {
+    "revert": "What exactly was wrong with that change that made you revert it instead of fixing it?",
+    "decision": "What was the problem with the way it worked before, and why did you pick this way over "
+                "another?",
+    "fit_shown": "Why did you build it this way, and what would you change before using it in production?",
+}
+WANT_EXTEND = "Which one change would you make first, and what exactly would it fix?"
+INSISTS = {
+    "claim": "Can you point me to where that is: which file or commit has it?",
+    "credit": "Which parts did you write yourself, and which came from the work the README credited before?",
+}
+STEP_DOWN = {
+    1: "In your own words, what does that part of {project} do?",
+    2: "Let's take a smaller step: what does that part of {project} do, and how does it work?",
+}
+# kinds whose focus names the part asked about (a requirement, a function, the build), used as the lead
+FOCUS_LEAD = ("fit_shown", "how", "build_error", "missing_file")
+
+
+def _about(q):
+    """A short lead naming the commit (with its subject) and the project, so a follow-up reads on its own and
+    shares the parent question's words."""
+    sha = SHA.search(q.get("key") or "") or SHA.search(q.get("focus") or "")
+    project = q.get("project")
+    if sha and q.get("kind") in JUDGE_HISTORY_KINDS + ("bulk", "credit"):
+        subject = SUBJECT.search(q.get("question") or "")
+        return "About commit %s%s%s: " % (sha.group(1), " %s" % subject.group(0) if subject else "",
+                                         " in %s" % project if project else "")
+    if q.get("kind") == "claim":
+        subject = SUBJECT.search(q.get("question") or "")
+        if subject:
+            return "About the resume claim %s: " % subject.group(0)
+    if q.get("kind") in FOCUS_LEAD and q.get("focus"):
+        return "About %s: " % q["focus"]
+    return "About %s: " % project if project else ""
+
+
+def follow_up(q, res):
+    """(question text, level, why) for a follow-up to a judged answer, or None when the answer is clear."""
+    kind, level, got = q.get("kind"), q["level"], res["level"]
+    if res["status"] == "error":
+        return None
+    if res.get("insists") and kind in INSISTS:
+        return _about(q) + INSISTS[kind], level, "the answer insists on what the repository does not show"
+    if res["status"] in ("empty", "flagged", "off_topic", "no_level"):
+        if level <= 1:
+            return None     # nothing simpler to ask; the area stays open
+        if kind in INSISTS:
+            return _about(q) + INSISTS[kind], level, "the answer gave no level; the claim is still open"
+        step = min(level - 1, 2)
+        if kind in JUDGE_HISTORY_KINDS and _about(q):
+            return _about(q) + "In your own words, what did that change do?", 1, \
+                "the answer gave no level, so the follow-up asks one step lower"
+        if kind in FOCUS_LEAD and _about(q):
+            return _about(q) + STEP_DOWN[step].format(project="it").replace("that part of it", "that part"), step, \
+                "the answer gave no level, so the follow-up asks one step lower"
+        return STEP_DOWN[step].format(project=q.get("project") or "the project"), step, \
+            "the answer gave no level, so the follow-up asks one step lower"
+    if res.get("unconfirmed") and kind in UNCONFIRMED:
+        return _about(q) + UNCONFIRMED[kind], level, \
+            "the answer matches nothing the commit message records; a detail of the time can confirm it"
+    if got is not None and got < level:
+        if level >= 4:
+            text = WANT_EXTEND
+        elif level == 3:
+            text = WANT_WHY.get(kind, "What problem did that solve, and why this way rather than another?")
+        else:
+            text = WANT_HOW.get(kind, WANT_HOW["how"])
+        return _about(q) + text, level, "the answer stayed at level %d of a level %d question" % (got, level)
+    return None
+
+
+# ---- the state ----
+
+class Interview:
+
+    def __init__(self, plan, mode="copilot", claims=None):
+        self.plan = plan            # planned questions, in order; each gets "used" or "skipped"
+        self.mode = mode
+        self.claims = claims or {}  # project -> checked claims of the brief (evidence already validated)
+        self.turns = []             # {"question", "answer", "plan": q, "judged": res}
+        self.pending = None         # the follow-up waiting to be suggested
+        self.suggested = None
+        self.follow_ups = 0
+
+    # -- what comes next --
+
+    def queue(self):
+        return ([self.pending] if self.pending else []) + \
+            [q for q in self.plan if not q.get("used") and not q.get("skipped")]
+
+    def asked_areas(self):
+        return {t["plan"]["area"] for t in self.turns}
+
+    def clear_areas(self):
+        """Areas with an answer at its question's level and nothing left open."""
+        out = set()
+        for area in AREAS:
+            rs = [t["judged"] for t in self.turns if t["plan"]["area"] == area]
+            done = any(r["level"] is not None and r["level"] >= r["question_level"] and not r.get("unconfirmed")
+                       and not r.get("insists") for r in rs)
+            still_open = any(r.get("insists") for r in rs)
+            if done and not still_open:
+                out.add(area)
+        return out
+
+    def trim(self):
+        """Skip planned questions until the queue fits in the turns left."""
+        left = MAX_QUESTIONS - len(self.turns)
+        clear = self.clear_areas()
+        while len(self.queue()) > left:
+            q = self.queue()
+            asked = self.asked_areas()
+
+            def droppable(x):
+                if x is self.pending:
+                    return False
+                return x["area"] in asked or any(y is not x and y["area"] == x["area"] for y in q)
+            cands = [x for x in q if droppable(x)] or [x for x in q if x is not self.pending] or q
+            worst = max(cands, key=lambda x: (x["area"] in clear, -(x.get("weight") or 0), q.index(x)))
+            if worst is self.pending:
+                self.pending = None
+            else:
+                worst["skipped"] = "no turns left for it"
+
+    def next(self):
+        """The next question dict to suggest, or None."""
+        if len(self.turns) >= MAX_QUESTIONS:
+            return None
+        self.trim()
+        q = self.queue()
+        self.suggested = q[0] if q else None
+        return self.suggested
+
+    def on_asked(self, question, own):
+        """The question dict the answer is judged with. own(question) builds one for an interviewer's own
+        question. A follow-up that was not asked is dropped."""
+        s = self.suggested
+        if s is not None and same_question(question, s["question"]):
+            if s is self.pending:
+                self.pending = None
+            s["used"] = True
+            return s
+        self.pending = None
+        return own(question)
+
+    def on_judged(self, question, answer, q, res):
+        """Store the turn, re-plan, and return the follow-up text or None."""
+        turn = len(self.turns) + 1
+        self.turns.append({"question": question, "answer": answer, "plan": q, "judged": res})
+        if q.get("kind") == "own":
+            self._replan(q, res, turn)
+        self.pending = None
+        fu = None
+        if not q.get("follow_up_of") and self.follow_ups < FOLLOW_UP_MAX and turn < MAX_QUESTIONS:
+            fu = follow_up(q, res)
+        if fu is not None:
+            # a follow-up may not take the last turn an area that was never asked still needs
+            need = {x["area"] for x in self.queue()} - self.asked_areas()
+            if MAX_QUESTIONS - turn - 1 < len(need):
+                fu = None
+        if fu is None:
+            return None
+        # the follow-up is judged on the parent's level: a simpler question can still get a full answer
+        text, _, why = fu
+        quote = [e for e in res["evidence"] if e["type"] == "answer"]
+        ev = quote + [e for e in q.get("evidence") or [] if e["type"] != "answer"]
+        self.pending = dict(q, question=text, follow_up_of=turn, used=False, skipped=None,
+                            reason="Follow-up to turn %d: %s." % (turn, why), evidence=ev)
+        self.follow_ups += 1
+        return text
+
+    def _replan(self, q, res, turn):
+        """A planned question the interviewer's own question already covered is skipped."""
+        if res["level"] is None or res.get("insists"):
+            return
+        cited = {e.get("commit") for e in q.get("evidence") or [] if e["type"] == "commit"}
+        for p in self.plan:
+            if p.get("used") or p.get("skipped") or p["project"] != q.get("project") or p["area"] != q["area"]:
+                continue
+            if res["level"] < p["level"]:
+                continue
+            if p["kind"] in JUDGE_HISTORY_KINDS and not cited & {e.get("commit") for e in p["evidence"]}:
+                continue     # a history question is about one commit; a general answer does not cover it
+            p["skipped"] = "covered by the interviewer's question in turn %d" % turn
+
+    # -- live notes --
+
+    def notes(self):
+        """Verified / contradicted / unclear. A resume claim the repository contradicts is unclear until an answer
+        speaks to it, then contradicted with the answer as conversation evidence; the turn itself stays a turn
+        note."""
+        out = {"verified": [], "contradicted": [], "unclear": []}
+        by_claim = {}
+        for t in self.turns:
+            if t["plan"].get("kind") == "claim":
+                by_claim.setdefault(t["plan"].get("key"), []).append(t["judged"])
+        for project in sorted(self.claims):
+            for c in self.claims[project]:
+                if c.get("status") != "contradicted" or not c.get("evidence"):
+                    continue
+                text = 'Resume claim about %s, "%s": the repository contradicts it' % (
+                    project, judge.clip(c["claim"], 120))
+                text += " (%s)." % judge.clip(c["note"].split(";")[0], 160).rstrip(".") if c.get("note") else "."
+                ev = list(c["evidence"])
+                said = []
+                for r in by_claim.get("claim:" + c["claim"], []):
+                    quote = [e for e in r["evidence"] if e["type"] == "answer"]
+                    if r.get("insists") is False and quote:
+                        text += " In turn %d the answer agrees it is not there as written." % r["turn"]
+                    elif r.get("insists") and quote:
+                        text += " In turn %d the answer still says it is done." % r["turn"]
+                    elif quote:
+                        text += " Asked in turn %d." % r["turn"]
+                    else:
+                        continue
+                    said += quote
+                if said:
+                    out["contradicted"].append({"text": text, "evidence": said + ev})
+                else:
+                    out["unclear"].append({"text": text + " Not discussed in the interview yet.", "evidence": ev})
+        for t in self.turns:
+            r, q = t["judged"], t["plan"]
+            where = "Turn %d (%s, %s%s)" % (r["turn"], r["area"].replace("_", " "), r.get("project") or "no project",
+                                            ", follow-up to turn %d" % q["follow_up_of"] if q.get("follow_up_of")
+                                            else ", own question" if q.get("kind") == "own" else "")
+            ev = r["evidence"]
+            if r.get("insists"):
+                out["unclear"].append({"text": "%s: the answer insists on a claim the repository does not show; "
+                                               "worth a follow-up." % where, "evidence": ev})
+            elif r["level"] and not r.get("unconfirmed") and ev:
+                extra = " and agrees with the record" if r.get("matches") else ""
+                out["verified"].append({"text": "%s: level %d, %s%s." % (
+                    where, r["level"], judge.LEVEL_WORDS[r["level"]], extra), "evidence": ev})
+            elif r["level"]:
+                out["unclear"].append({"text": "%s: level %d, but the reason is not confirmed by the history." % (
+                    where, r["level"]), "evidence": ev})
+            else:
+                out["unclear"].append({"text": "%s: no level (%s)." % (where, r["status"].replace("_", " ")),
+                                       "evidence": ev})
+        asked = self.asked_areas()
+        for area in AREAS:
+            if area not in asked:
+                out["unclear"].append({"text": "%s: not asked yet." % area.replace("_", " ").capitalize(),
+                                       "evidence": []})
+        return out
