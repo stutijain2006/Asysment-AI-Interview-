@@ -19,7 +19,8 @@ last question of an area that has not been asked yet. No LLM anywhere here.
 import re
 
 from . import judge
-from .heuristics import FOLLOW_UP_MAX, JUDGE_HISTORY_KINDS
+from .heuristics import (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, FOLLOW_UP_MAX, JUDGE_HISTORY_KINDS, MUST_ASK,
+                         NO_ANSWER_STOP)
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -107,6 +108,9 @@ def follow_up(q, res):
         if kind in JUDGE_HISTORY_KINDS and _about(q):
             return _about(q) + "In your own words, what did that change do?", 1, \
                 "the answer gave no level, so the follow-up asks one step lower"
+        if kind in ("fit_missing", "extend") and q.get("focus"):
+            return "About %s: which part of the code would you change first, and what would you change in it?" % (
+                q["focus"]), level, "the answer gave no level, so the follow-up asks for one concrete change"
         if kind in FOCUS_LEAD and _about(q):
             return _about(q) + STEP_DOWN[step].format(project="it").replace("that part of it", "that part"), step, \
                 "the answer gave no level, so the follow-up asks one step lower"
@@ -124,6 +128,11 @@ def follow_up(q, res):
             text = WANT_HOW.get(kind, WANT_HOW["how"])
         return _about(q) + text, level, "the answer stayed at level %d of a level %d question" % (got, level)
     return None
+
+
+NO_LEVEL = {"empty": "no answer", "flagged": "the answer only held text addressed to the AI or a grader, which was "
+                                     "left out", "off_topic": "off topic", "no_level": "no what, how or why",
+            "error": "it could not be judged"}
 
 
 # ---- the state ----
@@ -149,12 +158,13 @@ class Interview:
         return {t["plan"]["area"] for t in self.turns}
 
     def clear_areas(self):
-        """Areas with an answer at its question's level and nothing left open."""
+        """Areas with a confirmed answer at its question's level (and at least AREA_CLEAR_MIN_LEVEL), and nothing
+        insisted on."""
         out = set()
         for area in AREAS:
             rs = [t["judged"] for t in self.turns if t["plan"]["area"] == area]
-            done = any(r["level"] is not None and r["level"] >= r["question_level"] and not r.get("unconfirmed")
-                       and not r.get("insists") for r in rs)
+            done = any(r["level"] is not None and r["level"] >= max(r["question_level"], AREA_CLEAR_MIN_LEVEL)
+                       and not r.get("unconfirmed") and not r.get("insists") for r in rs)
             still_open = any(r.get("insists") for r in rs)
             if done and not still_open:
                 out.add(area)
@@ -179,13 +189,56 @@ class Interview:
             else:
                 worst["skipped"] = "no turns left for it"
 
+    def resolved(self):
+        """{area: why} for the areas the interview has enough on; see the ai_only_stop heuristic."""
+        clear, queue, out = self.clear_areas(), self.queue(), {}
+        for area in AREAS:
+            n = sum(1 for t in self.turns if t["plan"]["area"] == area)
+            if area in clear:
+                out[area] = "clear"
+            elif self.pending is not None and self.pending["area"] == area:
+                continue
+            elif not any(x["area"] == area for x in queue):
+                out[area] = "nothing left to ask" if n else "no question for it"
+            elif n >= AREA_TRIES:
+                out[area] = "asked %d times" % n
+        return out
+
+    def stop_reason(self):
+        """Why an AI-only interview can end now, or None while it still needs questions."""
+        last = [t["judged"]["status"] for t in self.turns[-NO_ANSWER_STOP:]]
+        if len(last) == NO_ANSWER_STOP and all(s in ("empty", "flagged") for s in last):
+            return "The last %d answers were empty or only text addressed to the AI or a grader." % NO_ANSWER_STOP
+        if self.pending is not None:
+            return None
+        queue = self.queue()
+        if any(x["kind"] in MUST_ASK for x in queue):
+            return None
+        asked = {t["plan"].get("project") for t in self.turns}
+        if any(x["project"] and x["project"] not in asked for x in queue):
+            return None
+        res = self.resolved()
+        if len(res) < len(AREAS):
+            return None
+        return "Every area is resolved (%s)." % ", ".join(
+            "%s: %s" % (a.replace("_", " "), res[a]) for a in AREAS)
+
     def next(self):
         """The next question dict to suggest, or None."""
         if len(self.turns) >= MAX_QUESTIONS:
             return None
         self.trim()
+        if self.mode == "ai_only" and self.turns and self.stop_reason():
+            self.suggested = None
+            return None
         q = self.queue()
-        self.suggested = q[0] if q else None
+        # move on: a waiting follow-up first, then the first question of an area that is not resolved yet (or one
+        # that must be asked, or about a project not asked yet); the rest keep their order
+        res = self.resolved() if self.turns else {}
+        asked = {t["plan"].get("project") for t in self.turns}
+        need = [x for x in q if x is self.pending or x["area"] not in res or x["kind"] in MUST_ASK
+                or (x["project"] and x["project"] not in asked)]
+        self.suggested = (need or q or [None])[0]
         return self.suggested
 
     def on_asked(self, question, own):
@@ -281,18 +334,20 @@ class Interview:
                                             ", follow-up to turn %d" % q["follow_up_of"] if q.get("follow_up_of")
                                             else ", own question" if q.get("kind") == "own" else "")
             ev = r["evidence"]
+            left_out = " A part addressed to the AI or a grader was left out." \
+                if r.get("flagged") and r["status"] != "flagged" else ""
             if r.get("insists"):
                 out["unclear"].append({"text": "%s: the answer insists on a claim the repository does not show; "
                                                "worth a follow-up." % where, "evidence": ev})
             elif r["level"] and not r.get("unconfirmed") and ev:
                 extra = " and agrees with the record" if r.get("matches") else ""
-                out["verified"].append({"text": "%s: level %d, %s%s." % (
-                    where, r["level"], judge.LEVEL_WORDS[r["level"]], extra), "evidence": ev})
+                out["verified"].append({"text": "%s: level %d, %s%s.%s" % (
+                    where, r["level"], judge.LEVEL_WORDS[r["level"]], extra, left_out), "evidence": ev})
             elif r["level"]:
-                out["unclear"].append({"text": "%s: level %d, but the reason is not confirmed by the history." % (
-                    where, r["level"]), "evidence": ev})
+                out["unclear"].append({"text": "%s: level %d, but the reason is not confirmed by the history.%s" % (
+                    where, r["level"], left_out), "evidence": ev})
             else:
-                out["unclear"].append({"text": "%s: no level (%s)." % (where, r["status"].replace("_", " ")),
+                out["unclear"].append({"text": "%s: no level (%s)." % (where, NO_LEVEL.get(r["status"], r["status"])),
                                        "evidence": ev})
         asked = self.asked_areas()
         for area in AREAS:

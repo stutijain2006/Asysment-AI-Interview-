@@ -296,6 +296,10 @@ class Interviewer:
             return {"question": None, "reason": "Question limit reached."}
         nxt = self.state.next()
         if nxt is None:
+            stop = self.state.stop_reason() if self.mode == "ai_only" else None
+            if stop:
+                log("ai_only stop after %d turns: %s" % (len(self.state.turns), stop))
+                return {"question": None, "reason": stop + " The interview can end."}
             reason = "Every planned question was asked."
             if self.mode == "copilot":
                 reason += " Ask your own question or end the interview."

@@ -166,6 +166,61 @@ class InterviewTest(unittest.TestCase):
         self.assertEqual(n["contradicted"][0]["evidence"][0]["type"], "answer")
         self.assertEqual(sum("not asked yet" in x["text"] for x in n["unclear"]), 3)
 
+    def test_ai_only_stops_when_every_area_is_resolved(self):
+        st = Interview(plan(), mode="ai_only")
+        kinds = []
+        while st.next() is not None:
+            kinds.append(st.suggested["kind"])
+            run_turn(st, lambda t, c: res(t, c, c["level"], matches=["R1"]))
+        # what (level 1 never clears), fix clears understanding, own commit ownership, revert design reasoning,
+        # fit_shown job fit: extend and fit_missing are never asked
+        self.assertEqual(kinds, ["what", "fix", "own_commit", "revert", "fit_shown"])
+        self.assertIn("Every area is resolved", st.stop_reason())
+        # copilot goes on with the plan
+        st = Interview(plan(), mode="copilot")
+        for _ in range(5):
+            run_turn(st, lambda t, c: res(t, c, c["level"], matches=["R1"]))
+        self.assertIsNotNone(st.next())
+
+    def test_ai_only_moves_on_but_asks_flags_and_every_project(self):
+        p = plan() + [q("claim", "ownership", 2, weight=0.9, text='The resume says "Redis". Where is it?'),
+                      q("own_commit", "ownership", 2, project="Other", weight=0.6, sha=SHA)]
+        st = Interview(p, mode="ai_only")
+        kinds = []
+        while st.next() is not None:
+            kinds.append((st.suggested["kind"], st.suggested["project"]))
+            run_turn(st, lambda t, c: res(t, c, c["level"], matches=["R1"]))
+        self.assertIn(("claim", "Parcel"), kinds)
+        self.assertIn(("own_commit", "Other"), kinds)
+        self.assertNotIn("extend", [k for k, _ in kinds])
+
+    def test_ai_only_stops_after_answers_with_nothing_in_them(self):
+        st = Interview(plan(), mode="ai_only")
+        statuses = ["empty", "flagged", "empty", "flagged"]
+        for status in statuses:
+            self.assertIsNotNone(st.next())
+            run_turn(st, lambda t, c: res(t, c, None, status=status))
+        self.assertIsNone(st.next())
+        self.assertIn("last 4 answers", st.stop_reason())
+        # off-topic answers are answers: the interview goes on
+        st = Interview(plan(), mode="ai_only")
+        for _ in range(4):
+            run_turn(st, lambda t, c: res(t, c, None, status="off_topic"))
+        self.assertIsNotNone(st.next())
+
+    def test_an_unresolved_area_gets_two_tries(self):
+        st = Interview(plan(), mode="ai_only")
+        levels = {"understanding": 1, "ownership": 2, "design_reasoning": 3, "job_fit": 3}
+        n = 0
+        while st.next() is not None:
+            n += 1
+            run_turn(st, lambda t, c: res(t, c, levels[c["area"]], matches=["R1"]))
+        # what, fix (level 1 of 2) and its follow-up; the follow-up is waited for even after two tries
+        areas = [t["plan"]["area"] for t in st.turns]
+        self.assertEqual(areas.count("understanding"), 3)
+        self.assertEqual(st.turns[2]["plan"]["follow_up_of"], 2)
+        self.assertIn(st.resolved()["understanding"], ("asked 3 times", "nothing left to ask"))
+
 
 if __name__ == "__main__":
     unittest.main()
