@@ -76,7 +76,7 @@ through the validator like everything else.
 project and evidence. `asked` marks it asked when the question actually asked shares at least
 half of its words; an interviewer's own question leaves it for the next turn. When the plan is
 used up, `suggest` returns null (in AI-only mode that ends the interview). Follow-ups, deepening
-and moving on come on day 11.
+and moving on: doc/interview.md (day 11).
 
 ## Results
 
