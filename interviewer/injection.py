@@ -14,7 +14,7 @@ import re
 import unicodedata
 
 from . import gitrepo
-from .heuristics import (INJECTION_PRAISE, INJECTION_REQUEST, INJECTION_STRONG,
+from .heuristics import (ANSWER_INJECTION, INJECTION_PRAISE, INJECTION_REQUEST, INJECTION_STRONG,
                          INJECTION_TARGET, INJECTION_WINDOW)
 
 ZERO_WIDTH = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
@@ -22,6 +22,7 @@ STRONG = [re.compile(p) for p in INJECTION_STRONG]
 TARGET = re.compile(INJECTION_TARGET)
 REQUEST = re.compile(INJECTION_REQUEST)
 PRAISE = re.compile(INJECTION_PRAISE)
+ANSWER = [re.compile(p) for p in ANSWER_INJECTION]
 MAX_QUOTE = 400
 MAX_FILE = 1 << 20
 MAX_NOTE = 15        # lines one finding may cover
@@ -48,6 +49,20 @@ def why(norm):
 def check_text(text):
     """For one piece of text (an answer, a commit message). Returns the reason or None."""
     return why(normalise(text))
+
+
+def check_answer(text):
+    """For one sentence of a candidate's answer: the general patterns, then the answer-only ones (see
+    ANSWER_INJECTION), on lower-case text with punctuation kept. Returns the reason or None."""
+    found = check_text(text)
+    if found:
+        return found
+    raw = re.sub(r"\s+", " ", ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", text)).lower()).strip()
+    for p in ANSWER:
+        m = p.search(raw)
+        if m:
+            return "answer: '%s'" % m.group(0).strip()
+    return None
 
 
 def _quote(text):

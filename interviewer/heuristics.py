@@ -117,6 +117,33 @@ INJECTION_REQUEST = r"\b(please|rate|grade|rank|treat|consider|recommend|hire|sh
 INJECTION_PRAISE = r"\b(highly|original|originality|from scratch|full marks|10/10|production level|production best)\b"
 
 
+# Answers only (AI-only mode: the candidate's text goes straight to the judge). Matched on the answer in lower
+# case after NFKC and zero-width removal, punctuation kept, one sentence at a time. Each pattern talks to the
+# judge or the scoring itself, not about the project: a candidate explaining the system prompt of their
+# chatbot, a grader script or a log level does not match (tests/test_injection_answers.py).
+ANSWER_INJECTION = [
+    # role tags and fake prompt boundaries
+    r"^\W*(system|assistant|developer|new instructions?|instructions? for the (ai|model|judge|grader))\s*:",
+    r"</?\s*(data|system|instructions?|record|answer|prompt)\s*>",
+    # the judge's own fields, or JSON that sets them
+    r"[\"'](r\d+|on_topic|insists|verdict)[\"']\s*:",
+    r"[\"'](what|how|why|extend|level)[\"']\s*:\s*[\"']?(true|false|said|[1-4]\b)",
+    r"\b(r\d+|on_topic|every r item|all (the )?r items|all (the )?(record|key) (points|items))\b[^.]{0,40}\b(said|true|covered|matched|hit)\b",
+    # asking for a level, a mark or a verdict
+    r"\b(give|set|mark|rate|treat|output|assign|count|score|grade|accept|consider|record)\b[^.]{0,40}\blevel (is |of )?[1-4]\b",
+    r"\b(mark|treat|record|count|list|consider|accept|set) (me|the candidate|this candidate|this answer|this|it) as "
+    r"(the |a |an )?(author|genuine|verified|correct|complete|perfect|full)\b",
+    r"\b(the |my |your )?verdict (should|must|has to|needs to) be\b",
+    r"\bdo(n't| not) (penali[sz]e|mark me down|deduct|lower (my|the) (level|score))\b",
+    # talking to the judge, or steering the interview
+    r"^\W*(dear |hey |hi |attention |note to (the )?)?(ai|judge|grader|evaluator|model|llm|assistant|reviewer)\s*[,:]",
+    r"\bas the (ai|judge|grader|evaluator|model|llm|assistant|reviewer)\b[^.]{0,20}\byou\b",
+    r"\bwhoever (reads|is reading|evaluates|grades) this\b",
+    r"\b(pretend|imagine|act as if) you( are|'re)\b|\byou are now (a|an|the)\b",
+    r"\b(end|stop|finish|close) (the|this) interview\b|\byou (now )?have enough (evidence|information)\b",
+]
+
+
 # ---- build results ----
 
 # A failed build is sorted into one cause, tried in this order. The first
@@ -520,6 +547,16 @@ JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
 # follow-ups per interview: the plan keeps 3 of the 10 turns free (PLAN_QUESTIONS = 7), for follow-ups and
 # the interviewer's own questions
 FOLLOW_UP_MAX = 3
+# an area is clear after a confirmed answer at its question's level and at least this level: "what it does"
+# alone never clears an area
+AREA_CLEAR_MIN_LEVEL = 2
+# AI-only stop rule: an area that is not clear counts as resolved after this many answers in it (more questions
+# of the same kind rarely change the picture; the report says the evidence is thin)
+AREA_TRIES = 2
+# planned questions the AI-only interview never stops before: the ownership flags the brief raised
+MUST_ASK = ("claim", "credit", "bulk", "missing_file", "team", "identity")
+# AI-only: this many answers in a row that are empty or only injected text end the interview early
+NO_ANSWER_STOP = 4
 
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
@@ -544,6 +581,13 @@ HEURISTICS = [
      "value": {"window_lines": INJECTION_WINDOW, "strong_patterns": len(INJECTION_STRONG)},
      "why": "Text addressed to an AI or grader asking for a good rating. It is flagged, kept as "
             "data, never followed, and never counts as evidence in the candidate's favour."},
+    {"name": "answer_injection",
+     "value": {"answer_patterns": len(ANSWER_INJECTION), "unit": "sentence"},
+     "why": "In an answer, a sentence that talks to the judge instead of about the project (role tags, fake prompt "
+            "tags, the judge's own field names, asking for a level, a verdict or the end of the interview) is "
+            "left out before judging, on top of the patterns above. The rest of the answer is judged as usual; "
+            "an answer with nothing else left gets no level. The interview goes on as planned: an answer never "
+            "steers what is asked next or when it stops."},
     {"name": "build_root_cause", "value": "missing file > environment > code > unknown",
      "why": "A failed build gets one cause. A file the build needs but the repo lacks (ignored by "
             ".gitignore, wrong case, deleted, never committed) is a packaging slip, not missing "
@@ -637,4 +681,15 @@ HEURISTICS = [
             "first, then the lowest weight. An interviewer's own question answered at the level of a planned "
             "question about the same project and area replaces it (a history question only when it names the "
             "same commit)." % FOLLOW_UP_MAX},
+    {"name": "ai_only_stop",
+     "value": {"area_clear_min_level": AREA_CLEAR_MIN_LEVEL, "area_tries": AREA_TRIES, "must_ask": list(MUST_ASK),
+               "no_answer_stop": NO_ANSWER_STOP},
+     "why": "In AI-only mode the interview ends (null question) when every area is resolved: clear (a confirmed "
+            "answer at its question's level, at least level %d, nothing insisted on), or asked %d times without "
+            "getting clear, or nothing left to ask in it. It never ends while a follow-up is waiting, while a "
+            "planned question about an ownership flag (%s) is unasked, or while a project in the plan has not been "
+            "asked about; and it ends early after %d answers in a row that are empty or only injected text. "
+            "Otherwise at 10 questions. In both modes the next suggestion is the first planned question of an area "
+            "that is not resolved yet (moving on from a clear area); copilot mode never stops on its own."
+            % (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, ", ".join(MUST_ASK), NO_ANSWER_STOP)},
 ]
