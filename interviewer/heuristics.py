@@ -515,6 +515,12 @@ JUDGE_CHANGE_WORDS = re.compile(
 # kinds whose record is the author's own reason, written at the time
 JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
 
+# ---- interview state (day 11) ----
+
+# follow-ups per interview: the plan keeps 3 of the 10 turns free (PLAN_QUESTIONS = 7), for follow-ups and
+# the interviewer's own questions
+FOLLOW_UP_MAX = 3
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -621,4 +627,14 @@ HEURISTICS = [
             "word overlap: a record item is matched when %d%% (and at least %d) of its content words are in "
             "the answer; reasons and proposed changes are found by fixed word lists. Weaker than the model "
             "and marked in the assessment." % (JUDGE_SLOW_SECONDS, JUDGE_KEYWORD_SHARE * 100, JUDGE_KEYWORD_MIN)},
+    {"name": "follow_ups",
+     "value": {"max_per_interview": FOLLOW_UP_MAX, "max_per_question": 1, "max_questions": 10},
+     "why": "A follow-up is suggested when an answer stays below the level of its question, gives no level, is not "
+            "confirmed by the commit message of a history question, or insists on a claim the repository does not "
+            "show. At most one per question and %d per interview (the plan leaves 3 of the 10 turns free), and "
+            "never when it would take the last turn an area that was not asked yet needs. When the questions left "
+            "do not fit in the turns left, planned questions of areas already answered at their level are dropped "
+            "first, then the lowest weight. An interviewer's own question answered at the level of a planned "
+            "question about the same project and area replaces it (a history question only when it names the "
+            "same commit)." % FOLLOW_UP_MAX},
 ]
