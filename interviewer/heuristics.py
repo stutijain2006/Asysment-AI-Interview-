@@ -482,6 +482,39 @@ DECISION_SUBJECT = re.compile(
     r"\bmigrat\w*|\bby default\b|\bthreshold\b|\b\d+(\.\d+)?\s*(x|%|ms|records|threads|seconds|minutes)\b",
     re.IGNORECASE)
 
+# ---- answer judge (day 10) ----
+
+# the record shown to the judge: commit message sentences, README lines, claim and build findings
+JUDGE_MAX_RECORD = 6
+JUDGE_ITEM_CHARS = 240
+JUDGE_CODE_LINES = 40          # code or diff lines shown with the answer
+JUDGE_ANSWER_CHARS = 2000      # an answer is judged on its first 2000 characters (about 400 words)
+JUDGE_QUOTE_CHARS = 200        # the answer quote in the evidence
+JUDGE_SHORT_BODY = 80          # a commit message body shorter than this: the diff is shown instead
+# output tokens for one judge call; the reply is ids and yes/no fields, about 60 tokens.
+# On the T4 a schema-constrained token costs about 62 ms (doc/model_choice.md), so 120 is 7.5 s at most.
+JUDGE_MAX_TOKENS = 120
+# a judge call slower than this switches the rest of the interview to the keyword judge,
+# so no later record() can miss the 20 s limit
+JUDGE_SLOW_SECONDS = 14
+# a record item the model says the answer states counts only when they share at least this many content
+# words that the question does not already contain (the model also says "said" for an answer that only
+# names the same thing: "core.hpp is some header file")
+JUDGE_MATCH_MIN_WORDS = 2
+# keyword judge: a record item counts as matched when this share of its content words
+# (and at least JUDGE_KEYWORD_MIN of them) is in the answer
+JUDGE_KEYWORD_SHARE = 0.4
+JUDGE_KEYWORD_MIN = 2
+# keyword judge: words that give a reason, and words that propose a change
+JUDGE_CAUSE_WORDS = re.compile(
+    r"\b(because|since|so that|due to|the reason|otherwise|to avoid|caus\w*|broke|broken|stale|instead|"
+    r"trade-?off|faster|slower|simpler|safer|cheaper|problem was|was wrong)\b", re.IGNORECASE)
+JUDGE_CHANGE_WORDS = re.compile(
+    r"\b(i would|i'd|we would|we'd|would (add|use|move|change|replace|split|put)|could (add|use|move|change|"
+    r"replace|split)|(add|use|move to|switch to|replace \w+ with)\b.*\b(so|then|which))\b", re.IGNORECASE)
+# kinds whose record is the author's own reason, written at the time
+JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
+
 HEURISTICS = [
     {"name": "generated_files", "value": len(GENERATED),
      "why": "Lock files, minified and vendored files are not counted as written lines."},
@@ -569,4 +602,23 @@ HEURISTICS = [
             "own commits) weigh most, because the final code does not answer them; ownership questions come "
             "from contradicted claims, bulk commits, removed credit and shared history. Weights are first "
             "guesses, to be tuned on day 17." % PLAN_QUESTIONS},
+    {"name": "answer_level",
+     "value": {"levels": "1 what, 2 how, 3 why, 4 extend", "cap": "the level of the question asked",
+               "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS},
+     "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
+            "how to extend; is it on topic) and says which record items the answer states; an item counts only "
+            "when the answer shares at least %d content words with it beyond the question's own words. For a "
+            "contradicted claim or removed credit it also says whether the answer still insists on it; that is "
+            "reported, never turned into a level. The level "
+            "is the highest of these, never above the level of the question that was asked. For a question "
+            "about a commit whose message gives the author's reason, an answer that matches none of it is "
+            "held one level below the question and marked unconfirmed: someone who only read the final code "
+            "can explain it, but not what happened at the time. Grammar, fluency and length are not judged."
+            % JUDGE_MATCH_MIN_WORDS},
+    {"name": "keyword_judge",
+     "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "slow_seconds": JUDGE_SLOW_SECONDS},
+     "why": "Without a model, without a GPU, or after a judge call slower than %d s, answers are judged by "
+            "word overlap: a record item is matched when %d%% (and at least %d) of its content words are in "
+            "the answer; reasons and proposed changes are found by fixed word lists. Weaker than the model "
+            "and marked in the assessment." % (JUDGE_SLOW_SECONDS, JUDGE_KEYWORD_SHARE * 100, JUDGE_KEYWORD_MIN)},
 ]
