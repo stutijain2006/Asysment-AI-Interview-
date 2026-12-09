@@ -1,8 +1,8 @@
 """The seven harness methods.
 
-start() runs the evidence engine and writes the brief; the interview methods
-are still placeholders. The judge and report rules get plugged in here over
-the next days.
+start() runs the evidence engine and writes the brief and the plan; record()
+judges each answer against the question that was asked (judge.py). Follow-ups,
+the report rules and ranking get plugged in here over the next days.
 """
 
 import os
@@ -10,8 +10,8 @@ import re
 import sys
 import time
 
-from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, jd, llm, planner, relevance,
-               resume)
+from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, jd, judge, llm, planner,
+               relevance, resume)
 
 MAX_QUESTIONS = 10
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -60,6 +60,8 @@ class Interviewer:
         self.llm = None
         self.plan = []              # planned questions (planner.plan), in interview order
         self.suggested = None       # the last suggestion
+        self.judge = None           # judge.Judge, made at the end of start()
+        self.current = None         # the question being answered: a planned one or judge.own_question()
 
     def start(self, resume, repos, job_description, build_results, mode):
         started = time.time()
@@ -157,6 +159,8 @@ class Interviewer:
             "plan": planner.plan_items(self.plan),
         }
         self.checker.clean_brief(reply)
+        self.judge = judge.Judge(self.llm, brief.redactor(self.resume), self.repos, self.index,
+                                 projects=self.projects)
         log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
         return reply
 
@@ -311,23 +315,63 @@ class Interviewer:
 
     def asked(self, question):
         self.current_question = question
-        # the suggestion counts as asked when the interviewer kept most of its words
+        # the suggestion counts as asked when the interviewer kept most of its words; the answer is then
+        # judged with the plan's record, against the words that were actually asked
         if self.suggested is not None and same_question(question, self.suggested["question"]):
             self.suggested["used"] = True
+            self.current = self.suggested
+        else:
+            self.current = self._own_question(question)
         return {}
 
+    def _own_question(self, question):
+        last = None
+        if self.turns:
+            last = next((p for p in self.projects if p["name"] == self.turns[-1]["judged"].get("project")), None)
+        return judge.own_question(question, self.projects, last, self.job, self.repos)
+
     def record(self, candidate_answer):
-        self.turns.append({"question": self.current_question, "answer": candidate_answer})
-        self.current_question = None
-        return {
-            "assessment": "Answer recorded for turn %d, not judged yet." % len(self.turns),
-            "follow_up": None,
-        }
+        turn = len(self.turns) + 1
+        question = self.current_question or ""
+        q = self.current or self._own_question(question)
+        self.checker.add_answer(turn, candidate_answer)
+        try:
+            res = self.judge.judge(turn, question, q, candidate_answer or "")
+        except Exception as exc:     # a judging bug must not stop the interview
+            log("judge failed on turn %d: %s" % (turn, exc))
+            res = {"turn": turn, "project": q.get("project"), "area": q["area"], "level": None,
+                   "status": "error", "assessment": "The answer was recorded but could not be judged.",
+                   "evidence": [], "matches": [], "insists": None, "record": [], "unconfirmed": False}
+        res["evidence"] = self.checker.clean(res["evidence"], "turn %d" % turn)
+        self.turns.append({"question": question, "answer": candidate_answer, "plan": q, "judged": res})
+        self.current_question, self.current = None, None
+        reply = {"assessment": res["assessment"], "follow_up": None}
+        if res["evidence"]:
+            reply["evidence"] = res["evidence"]
+        return reply
 
     def notes(self):
-        unclear = [{"text": "Turn %d is not judged yet." % (i + 1), "evidence": []}
-                   for i in range(len(self.turns))]
-        return {"verified": [], "contradicted": [], "unclear": unclear}
+        """Verified / unclear per judged turn. An answer that insists on what the repository does not show stays
+        unclear: the report decides what it means, a note does not accuse."""
+        out = {"verified": [], "contradicted": [], "unclear": []}
+        for t in self.turns:
+            r = t["judged"]
+            where = "Turn %d (%s, %s)" % (r["turn"], r["area"].replace("_", " "), r.get("project") or "no project")
+            ev = r["evidence"]
+            if r.get("insists"):
+                out["unclear"].append({"text": "%s: the answer insists on a claim the repository does not show; "
+                                               "worth a follow-up." % where, "evidence": ev})
+            elif r["level"] and not r.get("unconfirmed") and ev:
+                extra = " and agrees with the record" if r.get("matches") else ""
+                out["verified"].append({"text": "%s: level %d, %s%s." % (
+                    where, r["level"], judge.LEVEL_WORDS[r["level"]], extra), "evidence": ev})
+            elif r["level"]:
+                out["unclear"].append({"text": "%s: level %d, but the reason is not confirmed by the history." % (
+                    where, r["level"]), "evidence": ev})
+            else:
+                out["unclear"].append({"text": "%s: no level (%s)." % (where, r["status"].replace("_", " ")),
+                                       "evidence": ev})
+        return out
 
     def report(self):
         no_level = {"level": None, "evidence": []}
