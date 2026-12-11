@@ -32,6 +32,6 @@ for i in 1 2 3 4 5 6; do
 done
 
 kill $SMI 2>/dev/null || true
-python3 scripts/latency_table.py "$OUT"/ai-* "$OUT"/demo-* | tee "$OUT/latency.md"
+python3 scripts/latency_table.py "$OUT"/ai-*/ "$OUT"/demo-*/ | tee "$OUT/latency.md"
 awk -F', ' 'NR > 1 { gsub(/ MiB/, "", $2); if ($2 + 0 > max) max = $2 + 0 } END { print "peak VRAM: " max " MiB" }' \
     "$OUT/vram.csv" | tee -a "$OUT/latency.md"
