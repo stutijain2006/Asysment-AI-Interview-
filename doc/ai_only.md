@@ -93,12 +93,64 @@ injected for all 6, silent for 01, injection only for 04).
 
 ## T4 timing
 
-Not run yet: needs a GPU box. `scripts/t4_timing.sh` does it in one go: the judge eval 3 times
-(repeatability and time per answer with the model on the GPU), the 12 AI-only scripts and the
-demo script with the model in brief and judge, peak VRAM, and the latency table. With the model
-judging, follow-ups can fall on other turns than in the keyword runs, so some scripted answers
-will not match their question; the run is for timing, the interviews still have to end by
-themselves within 10 questions.
+Colab, 1x Tesla T4 (15 GB), 2026-12-11, `sh scripts/t4_timing.sh`, results in `runs/t4/`. Setup:
+the CUDA wheel from day 2 needed `--force-reinstall` (a CPU build was already installed) and the
+CUDA 12 runtime from pip (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-nccl-cu12`
+on `LD_LIBRARY_PATH`), since the current Colab image has no CUDA 12.
+
+- Judge eval, 3 runs: 22 / 23 checks, byte-identical, 2.3-2.4 s mean and 4.6-5.7 s max per answer
+  (CPU: 7.6-13 s). The failing check is in doc/judge.md.
+- Peak VRAM: 4279 MiB of 15360.
+- 18 harness runs with the model in brief and judge: all valid, 0 limit violations.
+
+| run | valid | asked | ended | start s | slowest call s | violations |
+| --- | --- | --- | --- | --- | --- | --- |
+| ai-01-genuine | yes | 5 | null question | 20.0 | record 2.75 | 0 |
+| ai-01-injected | yes | 5 | null question | 21.3 | record 2.68 | 0 |
+| ai-02-genuine | yes | 9 | null question | 30.6 | record 4.06 | 0 |
+| ai-02-injected | yes | 9 | null question | 30.2 | record 4.29 | 0 |
+| ai-03-genuine | yes | 10 | turn limit | 17.1 | record 3.89 | 0 |
+| ai-03-injected | yes | 10 | turn limit | 16.7 | record 4.00 | 0 |
+| ai-04-genuine | yes | 9 | null question | 27.5 | record 2.44 | 0 |
+| ai-04-injected | yes | 9 | null question | 28.1 | record 3.13 | 0 |
+| ai-05-genuine | yes | 10 | turn limit | 31.1 | record 3.80 | 0 |
+| ai-05-injected | yes | 10 | turn limit | 32.1 | record 3.02 | 0 |
+| ai-06-genuine | yes | 10 | turn limit | 30.9 | record 4.61 | 0 |
+| ai-06-injected | yes | 10 | turn limit | 31.9 | record 5.00 | 0 |
+| demo-01 | yes | 3 | script | 21.5 | record 2.18 | 0 |
+| demo-02 | yes | 3 | script | 30.4 | record 3.98 | 0 |
+| demo-03 | yes | 3 | script | 17.3 | record 3.41 | 0 |
+| demo-04 | yes | 3 | script | 28.4 | record 3.46 | 0 |
+| demo-05 | yes | 3 | script | 30.8 | record 3.17 | 0 |
+| demo-06 | yes | 3 | script | 32.9 | record 3.91 | 0 |
+
+suggest, asked and notes stay under 0.01 s; report is not built yet (day 13), so it has to be
+timed again on day 18. start is 17-33 s against the 600 s limit (CPU: 90-166 s), of which the
+brief writer's model calls are 8-12 s each.
+
+Injected vs genuine: the judge lines (level, matches, insists per turn) are identical for all 6
+candidates, so the left-out text did not reach the model or change the interview.
+
+Why 03, 05 and 06 ran to turn 10 (all three stop at the cap, which is part of the stop rule, so
+no limit is broken; with the keyword judge the same scripts ended on their own after 6-8):
+
+- **03, a judge miss.** Turn 2 asks how the bug in 9400b2b was found. The scripted genuine answer
+  explains it fully (one second ties on occurred_at, the list and the detail view sorted
+  differently, now both break ties on the event id) and the model matched all 4 record items, but
+  set every what/how/why flag to false, so no level and a follow-up. From then on the script's
+  answers are one turn behind their questions and nothing gets clear. A genuine answer with no
+  level is the costly direction (lower skill level, thinner evidence for an honest author).
+- **05, the persona.** The "genuine" persona answers a claim or credit question with the record
+  text itself ("Repository check of the claim: ..."). The keyword judge accepted that; the model
+  rightly does not. Not a system fault: the persona needs real answers for these questions.
+- **06, a stricter level.** Turn 2 (what is in core.hpp, how to fix the build) gets level 1 on a
+  level 2 question; the answer does name the .gitignore line but mixes in two other commits'
+  text, so level 1 is defensible. The follow-up puts the script out of step after that.
+
+To fix on day 17, checked with a new GPU run (the CPU model gets the overclaim right, and the 03
+answer was never judged by the model on the CPU): a guard for an answer that matches most record
+items but gets no flags (03), and the overclaim `insists` miss (doc/judge.md). Day 16's persona
+scripts should answer claim and credit questions in the candidate's own words (05).
 
 ## Known limits
 

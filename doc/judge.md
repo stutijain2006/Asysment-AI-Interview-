@@ -89,9 +89,14 @@ record.
 
 - **Same output on 3 repeat runs**: `llm2-run1.json`, `run2`, `run3` are byte-identical
   (`cmp`; times are in the separate `.times.json`). `llm-run1..3` were identical too.
-- **Under 8 s per answer on T4**: not measured yet (no GPU here; the Kaggle T4 run is on day 12).
-  Estimate from the real prompts of the 29 model calls (tokenized with the model's vocabulary, fake
-  replies of the schema's shape): prompt 600 tokens mean, 807 max; reply 47 tokens mean, 68 max.
+- **Under 8 s per answer on T4**: measured on a Colab T4 (`scripts/t4_timing.sh`, runs/t4): 2.3-2.4 s
+  mean, 4.6-5.7 s max over the 31 answers, 3 runs byte-identical. But 22 / 23 checks there, not 23:
+  04-claim overclaim ("I added Redis in front of the list and search endpoints.") gets
+  `insists: false` on the GPU in all 3 runs (true on the CPU). The GPU's sums differ slightly from
+  the CPU's, enough to flip this one. It errs towards the candidate (no follow-up, no false
+  accusation); to fix on day 17. Details in doc/ai_only.md, "T4 timing".
+  Estimate before the run, from the real prompts of the 29 model calls (tokenized with the model's
+  vocabulary, fake replies of the schema's shape): prompt 600 tokens mean, 807 max; reply 47 tokens mean, 68 max.
   With the day 2 T4 numbers (1036 prompt tok/s, ~62 ms per schema-constrained output token) that is
   3.5 s mean, 5.0 s max. `JUDGE_MAX_TOKENS` = 120 bounds a call at about 8.2 s even for the longest
   prompt, and a call over 14 s switches the rest of the interview to the keyword judge.
