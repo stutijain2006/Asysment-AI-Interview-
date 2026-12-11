@@ -693,3 +693,95 @@ HEURISTICS = [
             "that is not resolved yet (moving on from a clear area); copilot mode never stops on its own."
             % (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, ", ".join(MUST_ASK), NO_ANSWER_STOP)},
 ]
+
+# ---- final report (day 13) ----
+
+# Not Author needs strong repository evidence: a removed credit to a tutorial, course or other copyright holder
+# (strong attribution) together with a bulk import or a licence held by someone who is none of the authors. Any one
+# of them alone is a question for the interview, never a verdict: many authors push finished code once, and
+# credits get moved. Asymmetric on purpose: a false accusation costs more than a missed copy.
+NOT_AUTHOR_RULE = "strong removed credit, plus a bulk commit or a licence holder who is none of the authors"
+# Author needs the interview to confirm the repository: at least this many confirmed answers about the project
+# (level >= AREA_CLEAR_MIN_LEVEL, not held back as unconfirmed, not insisting on what the repository does not
+# show). With no git identity for the candidate, one of them must be a history question (fix, revert, decision,
+# own commit) whose answer agrees with what the commit message records.
+AUTHOR_MIN_CONFIRMED = 1
+# a team repository where the candidate added less than OWN_CONTRADICT of the lines and no claim of theirs is
+# confirmed as their part by git blame: the history shows little of their own work, so no Author from a good answer
+
+HEURISTICS += [
+    {"name": "project_verdict",
+     "value": {"not_author": NOT_AUTHOR_RULE, "author_min_confirmed": AUTHOR_MIN_CONFIRMED,
+               "confirmed_min_level": AREA_CLEAR_MIN_LEVEL, "team_min_share": OWN_CONTRADICT},
+     "why": "Not Author only with strong repository evidence (%s). Author when the history does not speak against "
+            "it and at least %d answer about the project is confirmed at level %d or more; without a git identity "
+            "for the candidate that answer must be about the history and agree with the commit message. Everything "
+            "else is Inconclusive: a project the interview did not reach, answers that insist on what the "
+            "repository does not show, or a team repository with under %d%% of the lines by the candidate and no "
+            "part confirmed as theirs. Contradicted feature claims (a tool listed as not done, a count that is the "
+            "team's) are reported but do not decide authorship. A failed build, text addressed to an AI and late "
+            "cosmetic commits never decide it either."
+            % (NOT_AUTHOR_RULE, AUTHOR_MIN_CONFIRMED, AREA_CLEAR_MIN_LEVEL, OWN_CONTRADICT * 100)},
+    {"name": "overall_verdict", "value": "any Not Author > Author > Inconclusive",
+     "why": "Not Author when any project is Not Author (the candidate claims work that is not theirs). Author when "
+            "at least one project is Author and no project is Inconclusive because the evidence conflicts; a "
+            "project the interview did not reach does not block it. Otherwise Inconclusive."},
+    {"name": "skill_level", "value": "highest level of the area's answers",
+     "why": "A skill level is the highest level the candidate's answers reached in that area, across all projects, "
+            "cited with the answer and the code. Ownership counts only confirmed answers and none about a Not "
+            "Author project. Null when the area was not asked, or when it was asked and no answer reached level 1; "
+            "the summary says which."},
+    {"name": "job_fit_level", "value": "answers about the requirement or about code that shows it",
+     "why": "A requirement's level is the highest level of the answers to questions about it, or about code the "
+            "relevance check found showing it (same file). Null when the interview did not reach it, even when the "
+            "code shows it: the code is listed as evidence, but a level needs the candidate's own explanation."},
+]
+
+SOURCES = {
+    "generated_files": "Common names of lock, minified, vendored and build output files; counting them would credit "
+                       "whoever ran npm install with writing them.",
+    "bulk_commit": "Measured on the 12 sample repos: in the 11 with a normal history the largest commit adds at most "
+                   "339 lines and 45% of the lines; sprint-board's first commit adds 1,351 lines, 99.7% "
+                   "(doc/forensics.md).",
+    "committed_late": "First guess: a week covers rebasing a feature branch before merging. No sample repo has one.",
+    "removed_attribution": "Word lists written for this system, checked on the 12 sample repos: one finding "
+                           "(sprint-board 09bd66b), no false positive (doc/history_signals.md).",
+    "late_commits": "Measured: the longest pause in the 11 normal sample repos is 14.1 days; 30 is twice that. "
+                    "jotter-api pauses 103.1 days (doc/history_signals.md).",
+    "injection": "Patterns written for this system and checked on every file and commit message of the 12 sample "
+                 "repos (3 findings, all in jotter-api, no false positive; doc/history_signals.md).",
+    "answer_injection": "14 patterns checked on 18 attacks and on text that must not match: 31 persona answers, the "
+                        "interview scripts, every resume and JD line and 11,092 sentences of the sample repos "
+                        "(doc/ai_only.md).",
+    "build_root_cause": "Order of causes by how compilers report errors (the first error is the real one); checked "
+                        "on the 12 sample build logs (doc/build_analysis.md).",
+    "claim_tech": "Rule written for this system; checked on the 62 claims of the 6 sample resumes (doc/claims.md).",
+    "claim_keywords": "First guess, checked on the 62 sample claims: 60% keeps paraphrases out of 'verified' "
+                      "(doc/claims.md). Weak support only.",
+    "claim_ownership": "Measured on campus-eats: the candidate's own areas are 85-100% theirs, other people's areas "
+                       "0-7%; 50% and 20% leave a wide shared band that never contradicts (doc/claims.md).",
+    "claim_counts": "Rule written for this system: a build log count is exact, a count of test definitions is not.",
+    "claim_dates": "One month of slack for resume dates given as months; 25% of a claimed duration. First guesses "
+                   "(doc/claims.md).",
+    "claim_docs": "Rule: the README is the candidate's own words, so it can show work is missing but never prove it.",
+    "jd_requirements": "Rule written for this system, checked on the 7 sample job descriptions (doc/relevance.md).",
+    "project_relevance": "Weights are first guesses checked on the 12 sample repos and 7 job descriptions "
+                         "(doc/relevance.md).",
+    "brief_citations": "Sentence and length limits chosen for a brief read in a minute; every check is a rule, "
+                       "measured on the 6 sample briefs (doc/brief.md).",
+    "interview_plan": "Area caps and kind weights are first guesses, checked on the 6 sample plans (doc/plan.md); "
+                      "to tune on day 17.",
+    "answer_level": "The four levels are the skill scale of the task. Match threshold of 2 words measured on the 31 "
+                    "persona answers (doc/judge.md).",
+    "keyword_judge": "40% and 2 words checked on the 31 persona answers (doc/judge.md); 14 s leaves 6 s of the 20 s "
+                     "limit for the rest of record().",
+    "follow_ups": "3 of the 10 turns are left free by the plan (7 planned questions).",
+    "ai_only_stop": "First guesses checked on the AI-only persona runs (doc/ai_only.md); to tune on day 17.",
+    "project_verdict": "Rule written for this system. The cost of a false accusation is higher than a missed copy "
+                       "(the task's scoring), so Not Author needs two independent repository signals.",
+    "overall_verdict": "Rule written for this system: the verdict answers 'did the candidate build what they claim?'",
+    "skill_level": "Rule written for this system from the task's skill scale.",
+    "job_fit_level": "Rule written for this system: one entry per concrete JD requirement, as the task asks.",
+}
+for _h in HEURISTICS:
+    _h["source"] = SOURCES[_h["name"]]
