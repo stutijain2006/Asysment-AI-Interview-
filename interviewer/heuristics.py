@@ -733,8 +733,43 @@ HEURISTICS += [
             "the summary says which."},
     {"name": "job_fit_level", "value": "answers about the requirement or about code that shows it",
      "why": "A requirement's level is the highest level of the answers to questions about it, or about code the "
-            "relevance check found showing it (same file). Null when the interview did not reach it, even when the "
-            "code shows it: the code is listed as evidence, but a level needs the candidate's own explanation."},
+            "relevance check found showing it (same file). Confirmed answers about the candidate's own commits "
+            "count for a version control requirement, answers to design questions for a design reasoning "
+            "requirement. Null when the interview did not reach it, even when the code shows it: the code is listed "
+            "as evidence, but a level needs the candidate's own explanation."},
+]
+
+# ---- ranking (day 14) ----
+
+# The order is a fixed sort key: ownership verdict, then job fit points, then skill levels, then candidate id.
+# Inconclusive stands between the two verdicts: the ownership is not shown, but nothing shows it is false either.
+RANK_VERDICTS = ("Author", "Inconclusive", "Not Author")
+# Job fit points: the mean level (0-4) over the job's requirements, must-haves weighted as in REQUIREMENT_WEIGHT.
+# A requirement the interview did not reach but the candidate's own code in an Author project shows is worth
+# this level: the code shows what was built, nobody heard the candidate explain it (level 1 = "can describe what
+# it does"). In a team repository, own code is decided by git blame with OWN_SUPPORT (report.own_code).
+RANK_CODE_LEVEL = 1
+# "How would you add X?" is a level 4 question, but it is asked because the projects do not have X. A good plan
+# is worth at most this level for the job, so it never beats having built X and explained it.
+RANK_ADDED_CAP = 2
+# Points taken off per contradicted resume claim, and at most. A longer resume can only lose points here. Small,
+# because the claim check can be wrong and over-claiming a feature is not copying.
+RANK_CLAIM_COST = 0.1
+RANK_CLAIM_COST_MAX = 0.5
+
+HEURISTICS += [
+    {"name": "rank_order", "value": " > ".join(RANK_VERDICTS),
+     "why": "Candidates are sorted by the overall verdict, then job fit points, then the sum of the three skill "
+            "levels. Candidates equal on all of these are tied and stand in the order of their ids. Answer length, "
+            "number of projects and resume length are not used."},
+    {"name": "rank_job_fit",
+     "value": {"code_level": RANK_CODE_LEVEL, "added_cap": RANK_ADDED_CAP, "weights": REQUIREMENT_WEIGHT},
+     "why": "Job fit points are the mean level over the job's requirements (a nice-to-have counts half). Shown in "
+            "the candidate's own code of an Author project but not asked: level %d. Only a plan to add it: at most level %d. "
+            "Asked without reaching a level, or nothing known: 0." % (RANK_CODE_LEVEL, RANK_ADDED_CAP)},
+    {"name": "rank_claims", "value": {"per_claim": RANK_CLAIM_COST, "max": RANK_CLAIM_COST_MAX},
+     "why": "Each resume claim the repositories contradict takes %.1f points off the job fit, at most %.1f."
+            % (RANK_CLAIM_COST, RANK_CLAIM_COST_MAX)},
 ]
 
 SOURCES = {
@@ -782,6 +817,11 @@ SOURCES = {
     "overall_verdict": "Rule written for this system: the verdict answers 'did the candidate build what they claim?'",
     "skill_level": "Rule written for this system from the task's skill scale.",
     "job_fit_level": "Rule written for this system: one entry per concrete JD requirement, as the task asks.",
+    "rank_order": "The task: verified ownership and the job fit levels count most, and an Inconclusive candidate is "
+                  "not treated as Not Author.",
+    "rank_job_fit": "First guesses from the skill scale; other values were tried on the sample reports "
+                    "(doc/ranking.md).",
+    "rank_claims": "First guess; other values were tried on the sample reports (doc/ranking.md).",
 }
 for _h in HEURISTICS:
     _h["source"] = SOURCES[_h["name"]]

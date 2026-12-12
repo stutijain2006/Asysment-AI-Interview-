@@ -3,7 +3,8 @@
 start() runs the evidence engine and writes the brief and the plan; record()
 judges each answer against the question that was asked (judge.py); interview.py
 decides follow-ups, what to suggest next and the live notes; report.py turns all
-of it into verdicts, levels and the heuristics list. Ranking comes on day 14.
+of it into verdicts, levels and the heuristics list. rank() is called on its own,
+in a new process, and sorts the finished reports (ranker.py).
 """
 
 import os
@@ -11,7 +12,7 @@ import sys
 import time
 
 from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, interview, jd, judge, llm,
-               planner, relevance, report, resume)
+               planner, ranker, relevance, report, resume)
 
 same_question = interview.same_question
 MAX_QUESTIONS = interview.MAX_QUESTIONS
@@ -404,7 +405,7 @@ class Interviewer:
         # the brief keeps only claim, status, evidence and note; the report also needs which checks decided them
         projects = [dict(p, claims=self.claims.get(p["name"], [])) for p in self.brief_projects or self.projects]
         return {"projects": projects,
-                "forensics": self.forensics, "builds": self.builds, "cand": cand, "fit": self.fit,
+                "repos": self.repos, "forensics": self.forensics, "builds": self.builds, "cand": cand, "fit": self.fit,
                 "job": self.job or {"requirements": []}, "turns": self.state.turns, "plan": self.plan,
                 "mode": self.mode, "follow_ups": self.state.follow_ups, "stop": stop, "brief_calls": self.brief_calls}
 
@@ -418,7 +419,9 @@ class Interviewer:
         }
 
     def rank(self, job_description, reports):
-        # keep the given order for now, sorted by id so it is stable
-        ordered = sorted(reports, key=lambda r: r["candidate"])
-        return {"ranking": [{"candidate": r["candidate"], "reason": "Not ranked yet."}
-                            for r in ordered]}
+        """See ranker.py: a fixed sort key over the reports, no LLM and nothing from the interviews."""
+        t0 = time.time()
+        self._read_job(job_description)
+        out = ranker.rank(self.job, reports)
+        log("rank: %d candidates in %.3f s" % (len(reports), time.time() - t0))
+        return out
