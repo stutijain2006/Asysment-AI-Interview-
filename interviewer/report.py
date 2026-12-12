@@ -19,7 +19,7 @@ checks all evidence again before the report is returned.
 
 import re
 
-from . import relevance
+from . import gitrepo, relevance
 from .heuristics import (ANSWER_INJECTION, AREA_CLEAR_MIN_LEVEL, AUTHOR_MIN_CONFIRMED, BULK_MIN_LINES,
                          BULK_MIN_SHARE, COMMITTED_LATE_DAYS, FOLLOW_UP_MAX, HEURISTICS, JUDGE_HISTORY_KINDS,
                          JUDGE_SLOW_SECONDS, LATE_GAP_DAYS, LATE_TAIL_MAX_SHARE, NOT_AUTHOR_RULE, OWN_CONTRADICT,
@@ -34,6 +34,9 @@ FLAG_KINDS = ("claim", "credit")
 # questions about particular code or history: an answer to one can show a JD requirement that code shows. The
 # opener ("what does it do") and the general extend question name no particular code.
 CODE_KINDS = ("how", "fix", "decision", "revert", "own_commit", "missing_file", "build_error", "fit_shown", "own")
+# how a job fit level was reached, in words (job_fit)
+BASIS_WORDS = {"asked": "about it", "added": "how they would add it", "code": "about code that shows it",
+               "history": "about the candidate's own commits", "design": "about a design decision"}
 MAX_EVIDENCE = 8
 BY_NAME = {h["name"]: h for h in HEURISTICS}
 
@@ -322,8 +325,41 @@ def _overlap(a, b):
     return any(x[0] == y[0] and x[1] == y[1] and x[2] <= y[3] and y[2] <= x[3] for x in a for y in b)
 
 
-def job_fit(job, turns, fit, projects, verdicts):
-    """One entry per JD requirement: {requirement, level, evidence, why, shown_in}."""
+def _asks_for(req):
+    """The concepts the requirement's label asks for ("Version control"), or its text when it has no label."""
+    if not req.get("text"):
+        return []
+    return [name for name, _ in relevance.probes_for(req)[0]]
+
+
+def own_code(repo, evidence, cand):
+    """Did the candidate write what the first evidence item cites? Always in a repository with one author. In a
+    team repository: a commit of theirs, or at least OWN_SUPPORT of the cited lines by git blame. A build result
+    is the whole team's, so it counts for nobody."""
+    if len(repo.facts["authors"]) <= 1:
+        return True
+    first = evidence[0] if evidence else {"type": None}
+    if first["type"] == "commit":
+        return repo.author_of.get(first["commit"]) in cand
+    if first["type"] != "code":
+        return False
+    try:
+        owners = repo.blame(first["path"])[first["start_line"] - 1:first["end_line"]]
+    except gitrepo.GitError:
+        return False
+    return sum(repo.author_of.get(c) in cand for c in owners) >= OWN_SUPPORT * max(len(owners), 1)
+
+
+def job_fit(job, turns, fit, projects, verdicts, mine=None):
+    """One entry per JD requirement: {requirement, level, evidence, why, shown_in, own_in, basis, asked}.
+
+    shown_in: the projects whose code shows it; own_in: those where the candidate wrote that code (mine(project
+    name, evidence), see own_code; None: all of them).
+
+    basis says which answers gave the level: "asked" (a question about the requirement), "added" (how the
+    candidate would add it to a project that does not have it), "code" (a question about code that shows it),
+    "history" (a question about the candidate's own commits, for a version control requirement) or "design" (a
+    design question, for a design reasoning requirement). asked: the turns that were about the requirement."""
     not_author = {p["name"] for p, v in verdicts if v["verdict"] == "Not Author"}
     out = []
     for req in job["requirements"]:
@@ -334,7 +370,9 @@ def job_fit(job, turns, fit, projects, verdicts):
                 if row["requirement"] == req["id"]:
                     rows[p["name"]] = row
         shown = [n for n, row in rows.items() if relevance.status(row) != "missing" and n not in not_author]
+        own_in = [n for n in shown if mine is None or mine(n, rows[n]["evidence"])]
         linked = []
+        wants = _asks_for(req)
         for t in turns:
             r, q = t["judged"], t["plan"]
             direct = q.get("key") == "fit:" + req["id"] or (
@@ -344,18 +382,26 @@ def job_fit(job, turns, fit, projects, verdicts):
             # the question was about the very lines the relevance check found showing the requirement
             via_code = row is not None and relevance.status(row) != "missing" and q.get("kind") in CODE_KINDS and \
                 _overlap(_spans(row["evidence"]), _spans(q.get("evidence")) + _spans(r.get("evidence")))
-            if (direct or via_code) and r["level"] is not None and r["status"] == "judged" and not r.get("insists") \
+            own_work = r.get("project") not in not_author
+            via_history = "Version control" in wants and own_work and history_confirmed(r)
+            via_design = "Design reasoning" in wants and own_work and r["area"] == "design_reasoning"
+            basis = ("added" if q.get("kind") == "fit_missing" else "asked") if direct else "code" if via_code else \
+                "history" if via_history else "design" if via_design else None
+            if basis and r["level"] is not None and r["status"] == "judged" and not r.get("insists") \
                     and answer_evidence(r):
-                linked.append((r, "about it" if direct else "about code that shows it"))
+                linked.append((r, basis))
         if linked:
             top = max(r["level"] for r, _ in linked)
-            best = [(r, how) for r, how in linked if r["level"] == top]
+            # at the same level an answer about real work comes before one about a change that was never made
+            best = sorted(((r, how) for r, how in linked if r["level"] == top),
+                          key=lambda x: (x[1] == "added", x[0]["turn"]))
             ev = []
             for r, _ in best[:2]:
                 _add(ev, answer_evidence(r), MAX_EVIDENCE - 1)
             ev.append(jd_quote)
-            why = "level %d in turn %d (%s)" % (top, best[0][0]["turn"], best[0][1])
-            out.append({"requirement": req["name"], "level": top, "evidence": ev, "why": why, "shown_in": shown})
+            why = "level %d in turn %d (%s)" % (top, best[0][0]["turn"], BASIS_WORDS[best[0][1]])
+            out.append({"requirement": req["name"], "level": top, "evidence": ev, "why": why, "shown_in": shown,
+                        "own_in": own_in, "basis": best[0][1], "asked": sorted({r["turn"] for r, _ in linked})})
             continue
         ev = [jd_quote]
         for n in shown:
@@ -363,7 +409,8 @@ def job_fit(job, turns, fit, projects, verdicts):
         asked = [t for t in turns if t["plan"].get("key") == "fit:" + req["id"]]
         why = "asked in turn %d, no level" % asked[0]["judged"]["turn"] if asked else \
             "not covered in the interview" + ("; the code of %s shows it" % " and ".join(shown) if shown else "")
-        out.append({"requirement": req["name"], "level": None, "evidence": ev, "why": why, "shown_in": shown})
+        out.append({"requirement": req["name"], "level": None, "evidence": ev, "why": why, "shown_in": shown,
+                    "own_in": own_in, "basis": None, "asked": [t["judged"]["turn"] for t in asked]})
     return out
 
 
@@ -610,7 +657,7 @@ def summary(verdict, verdicts, skill, fits, sigs, ctx):
 
 def build(ctx):
     """The report dict. ctx: projects (the brief's: name, repo, claims, build_status), forensics, builds, cand
-    ({repo: author ids}), fit, job, turns, plan, mode, follow_ups, stop."""
+    ({repo: author ids}), fit, job, turns, plan, mode, follow_ups, stop, repos ({repo: claims.Repo})."""
     sigs = {}
     for p in ctx["projects"]:
         repo = p.get("repo")
@@ -622,16 +669,26 @@ def build(ctx):
         verdicts.append((p, project_verdict(p, sigs.get(p["name"]), project_turns(ctx["turns"], p["name"]))))
     verdict, evidence = overall_verdict(verdicts)
     skill = skills(ctx["turns"], verdicts)
-    fits = job_fit(ctx["job"], ctx["turns"], ctx["fit"], ctx["projects"], verdicts)
+    repos, repo_of = ctx.get("repos") or {}, {p["name"]: p.get("repo") for p in ctx["projects"]}
+
+    def mine(name, ev):
+        repo = repo_of.get(name)
+        return repo in repos and own_code(repos[repo], ev, ctx["cand"].get(repo, []))
+
+    fits = job_fit(ctx["job"], ctx["turns"], ctx["fit"], ctx["projects"], verdicts, mine)
     return {
         "verdict": verdict,
         "evidence": evidence,
         "summary": summary(verdict, verdicts, skill, fits, sigs, ctx),
         "projects": [{"name": p["name"], "repo": p.get("repo"), "verdict": v["verdict"], "evidence": v["evidence"],
-                      "reason": v["why"]} for p, v in verdicts],
+                      "reason": v["why"],
+                      "contradicted_claims": [c["claim"] for c in p.get("claims") or []
+                                              if c["status"] == "contradicted"]} for p, v in verdicts],
         "skills": {a: {"level": skill[a]["level"], "evidence": skill[a]["evidence"], "reason": skill[a]["why"]}
                    for a in SKILL_AREAS},
         "job_fit": [{"requirement": f["requirement"], "level": f["level"], "evidence": f["evidence"],
-                     "reason": f["why"], "shown_in_code": f["shown_in"]} for f in fits],
+                     "reason": f["why"], "shown_in_code": f["shown_in"],
+                     "own_code": f["own_in"], "basis": f["basis"],
+                     "asked_turns": f["asked"]} for f in fits],
         "heuristics": heuristics(ctx, sigs, verdicts, skill, fits),
     }

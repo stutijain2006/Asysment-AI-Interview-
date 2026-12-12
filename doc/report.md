@@ -48,8 +48,11 @@ summary and the heuristics list.
   question about it (the plan's `fit:` questions, or an interviewer's own job question naming it),
   or to a question about the very lines the relevance check found showing it (same file, lines
   overlap; README and docs never link, and the opener and the general extend question name no
-  particular code). No such answer: null with the JD quote and the code that shows it, and the
-  extra field `shown_in_code` (for the ranking on day 14).
+  particular code). Since day 14 also: confirmed answers about the candidate's own commits for a
+  version control requirement, and design answers for a design reasoning requirement (never about
+  a Not Author project). No such answer: null with the JD quote and the code that shows it.
+  Extra fields for the ranking (doc/ranking.md): `basis` (which kind of answer gave the level),
+  `asked_turns`, `shown_in_code`, `own_code`, and `contradicted_claims` on each project.
 - **Summary**: a template, no LLM: verdict and turn count, one line per project with its reason,
   levels with the reason for each null, job fit coverage, contradicted claims, and the notes
   (injection ignored, late cosmetic commits, a build failure that is a packaging or environment
