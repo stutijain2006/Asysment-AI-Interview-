@@ -2,8 +2,8 @@
 
 start() runs the evidence engine and writes the brief and the plan; record()
 judges each answer against the question that was asked (judge.py); interview.py
-decides follow-ups, what to suggest next and the live notes. The report rules
-and ranking get plugged in here over the next days.
+decides follow-ups, what to suggest next and the live notes; report.py turns all
+of it into verdicts, levels and the heuristics list. Ranking comes on day 14.
 """
 
 import os
@@ -11,7 +11,7 @@ import sys
 import time
 
 from . import (brief, build, claims, codeindex, evidence, factsheet, forensics, interview, jd, judge, llm,
-               planner, relevance, resume)
+               planner, relevance, report, resume)
 
 same_question = interview.same_question
 MAX_QUESTIONS = interview.MAX_QUESTIONS
@@ -56,6 +56,8 @@ class Interviewer:
         self.state = interview.Interview([])     # suggest / asked / record / notes state, made in start()
         self.judge = None           # judge.Judge, made at the end of start()
         self.current = None         # the question being answered: a planned one or judge.own_question()
+        self.brief_projects = []    # the brief's projects, for the report
+        self.brief_calls = []       # the brief writer's model calls: (what, seconds, kept, dropped)
 
     def start(self, resume, repos, job_description, build_results, mode):
         started = time.time()
@@ -146,6 +148,7 @@ class Interviewer:
             brief.summary_facts(brief_projects, self.sheets, self.claims), brief_projects, self.job, headlines)
 
         self.plan = self._plan(brief_projects, by_name)
+        self.brief_projects = brief_projects
         reply = {
             "summary": summary,
             "summary_evidence": summary_evidence,
@@ -156,6 +159,7 @@ class Interviewer:
         self.judge = judge.Judge(self.llm, brief.redactor(self.resume), self.repos, self.index,
                                  projects=self.projects)
         self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects})
+        self.brief_calls = list(writer.calls)
         log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
         return reply
 
@@ -367,16 +371,50 @@ class Interviewer:
         return out
 
     def report(self):
-        no_level = {"level": None, "evidence": []}
+        """See report.py: rules over the repository signals and the judged turns, no LLM. Every evidence list is
+        checked again; a level or an Author / Not Author verdict left without evidence becomes null / Inconclusive."""
+        t0 = time.time()
+        try:
+            out = report.build(self._report_context())
+        except Exception as exc:     # the report must still come out
+            log("report failed: %s" % exc)
+            out = self._empty_report("The report could not be built (%s), so nothing is judged." % exc)
+        out["evidence"] = self.checker.clean(out["evidence"], "report") if self.checker else []
+        if out["verdict"] != "Inconclusive" and not out["evidence"]:
+            out["verdict"] = "Inconclusive"
+        for p in out["projects"]:
+            p["evidence"] = self.checker.clean(p["evidence"], "report %s" % p["name"]) if self.checker else []
+            if p["verdict"] != "Inconclusive" and not p["evidence"]:
+                p["verdict"] = "Inconclusive"
+        for item in list(out["skills"].values()) + out["job_fit"]:
+            item["evidence"] = self.checker.clean(item["evidence"], "report level") if self.checker else []
+            if item["level"] is not None and not any(e["type"] != "job_description" for e in item["evidence"]):
+                item["level"] = None
+        log("report: %s in %.2f s" % (out["verdict"], time.time() - t0))
+        return out
+
+    def _report_context(self):
+        cand = {}
+        for name, facts in self.forensics.items():
+            cand[name] = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"]) \
+                if self.resume else []
+        stop = None
+        if self.mode == "ai_only" and self.state.turns:
+            stop = self.state.stop_reason()
+        # the brief keeps only claim, status, evidence and note; the report also needs which checks decided them
+        projects = [dict(p, claims=self.claims.get(p["name"], [])) for p in self.brief_projects or self.projects]
+        return {"projects": projects,
+                "forensics": self.forensics, "builds": self.builds, "cand": cand, "fit": self.fit,
+                "job": self.job or {"requirements": []}, "turns": self.state.turns, "plan": self.plan,
+                "mode": self.mode, "follow_ups": self.state.follow_ups, "stop": stop, "brief_calls": self.brief_calls}
+
+    def _empty_report(self, text):
         return {
-            "verdict": "Inconclusive",
-            "evidence": [],
-            "summary": "Skeleton system: nothing is judged yet, so every level is null "
-            "(not assessed).",
-            "projects": [dict(p, verdict="Inconclusive", evidence=[]) for p in self.projects],
-            "skills": {area: dict(no_level) for area in AREAS if area != "job_fit"},
-            "job_fit": [],
-            "heuristics": [],
+            "verdict": "Inconclusive", "evidence": [], "summary": text,
+            "projects": [{"name": p["name"], "repo": p["repo"], "verdict": "Inconclusive", "evidence": []}
+                         for p in self.projects],
+            "skills": {area: {"level": None, "evidence": []} for area in AREAS if area != "job_fit"},
+            "job_fit": [], "heuristics": [],
         }
 
     def rank(self, job_description, reports):
