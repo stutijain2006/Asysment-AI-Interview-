@@ -1,0 +1,11 @@
+test_expiring (test_stock.StockTest.test_expiring) ... ok
+test_first_to_expire_is_used_first (test_stock.StockTest.test_first_to_expire_is_used_first) ... ok
+test_not_enough (test_stock.StockTest.test_not_enough) ... ok
+test_same_date_is_one_batch (test_stock.StockTest.test_same_date_is_one_batch) ... ok
+test_no_file_is_an_empty_pantry (test_storage.StorageTest.test_no_file_is_an_empty_pantry) ... ok
+test_round_trip_leaves_no_part_file (test_storage.StorageTest.test_round_trip_leaves_no_part_file) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.002s
+
+OK

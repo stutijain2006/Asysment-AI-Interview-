@@ -1,0 +1,28 @@
+{
+ "id": "own_04",
+ "resume": {
+  "pdf": "resume.pdf",
+  "text": "resume.txt"
+ },
+ "job_description": "job_description.md",
+ "repos": [
+  {
+   "name": "pantry",
+   "url": "https://gitforge.example/ishan-baruah/pantry",
+   "bundle": "repos/pantry.bundle"
+  }
+ ],
+ "build_results": [
+  {
+   "repo": "pantry",
+   "status": "success",
+   "environment": "Docker image python:3.12.7-slim-bookworm",
+   "build_command": "python -m unittest discover -s tests -v",
+   "build_exit_code": 0,
+   "build_log": "build_results/pantry/build.log",
+   "run_command": "python -m pantry --file /tmp/p.json add milk 2 l --expires 2026-05-12 && python -m pantry --file /tmp/p.json soon --today 2026-05-10",
+   "run_exit_code": 0,
+   "run_output": "build_results/pantry/run_output.txt"
+  }
+ ]
+}

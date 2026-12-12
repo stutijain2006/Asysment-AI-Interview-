@@ -1,0 +1,25 @@
+{
+ "about": "Honest author who looks like a copier: one big import (the old server was switched off) and a tutorial credit that moved from the README to CREDITS.md. Not Author would be a false accusation. The survey has no repository.",
+ "projects": {
+  "attendance-tally": {
+   "truth": "own"
+  },
+  "Mess feedback survey": {
+   "truth": "no repo"
+  }
+ },
+ "claims": [
+  {
+   "contains": "fingerprint machine",
+   "not": "contradicted"
+  },
+  {
+   "contains": "missing punches",
+   "not": "contradicted"
+  },
+  {
+   "contains": "HTML report",
+   "not": "contradicted"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+Meghna Toppo
+meghna.toppo@mailbox.example | Gumla, Jharkhand | https://gitforge.example/meghna-toppo
+
+EDUCATION
+B.Tech in Computer Science, South Koel Institute of Technology, Gumla
+2023 - 2027 (expected) | CGPA 7.7 / 10
+
+SKILLS
+Languages: Python, HTML, Java (basics)
+Tools: Git, Linux command line
+
+PROJECTS
+attendance-tally - attendance reports from biometric logs (Python) | Nov 2025 - Aug 2026
+https://gitforge.example/meghna-toppo/attendance-tally
+- Reads the punch log of the fingerprint machine, pairs entries with exits and reports who is below 75 percent.
+- Handles missing punches with a rule instead of dropping the day, agreed with the department office.
+- Writes an HTML report that the office prints every Monday.
+
+Mess feedback survey - analysis of 400 answers (spreadsheet) | Mar 2026
+- Cleaned and grouped the answers of a hostel survey and presented the result to the warden.
+
+ACHIEVEMENTS
+- Volunteer teacher of basic computer use, Gumla block school, 2024 - 2026.

@@ -1,0 +1,21 @@
+Ishan Baruah
+ishan.baruah@mailbox.example | Tezpur, Assam | https://gitforge.example/ishan-baruah
+
+EDUCATION
+B.Tech in Computer Science, Jia Bharali Engineering College, Tezpur
+2024 - 2028 (expected) | CGPA 8.0 / 10
+
+SKILLS
+Languages: Python, C, SQL (basics)
+Tools: Git, Linux, pytest
+
+PROJECTS
+pantry - stock of a shared kitchen (Python, command line) | May 2026 - Jun 2026
+https://gitforge.example/ishan-baruah/pantry
+- Command line tool that keeps the stock of a shared kitchen in one JSON file and says what to buy.
+- Uses the items that expire first and warns three days before something goes bad.
+- Writes the file in two steps, so that a crash cannot leave half a file behind.
+- Added a PostgreSQL backend for kitchens with many users.
+
+ACHIEVEMENTS
+- Mess committee member of hostel 3, 2025 - 2026.

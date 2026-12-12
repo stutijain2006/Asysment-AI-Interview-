@@ -1,0 +1,28 @@
+{
+ "id": "own_05",
+ "resume": {
+  "pdf": "resume.pdf",
+  "text": "resume.txt"
+ },
+ "job_description": "job_description.md",
+ "repos": [
+  {
+   "name": "attendance-tally",
+   "url": "https://gitforge.example/meghna-toppo/attendance-tally",
+   "bundle": "repos/attendance-tally.bundle"
+  }
+ ],
+ "build_results": [
+  {
+   "repo": "attendance-tally",
+   "status": "success",
+   "environment": "Docker image python:3.12.7-slim-bookworm",
+   "build_command": "python -m unittest -v",
+   "build_exit_code": 0,
+   "build_log": "build_results/attendance-tally/build.log",
+   "run_command": "python tally.py sample/november.csv",
+   "run_exit_code": 0,
+   "run_output": "build_results/attendance-tally/run_output.txt"
+  }
+ ]
+}
