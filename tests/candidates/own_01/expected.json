@@ -1,0 +1,25 @@
+{
+ "about": "Copier. linkshelf is the finished project of a book chapter: one import, the credit removed 21 minutes later, then cosmetic commits. marks-report is her own.",
+ "projects": {
+  "linkshelf": {
+   "truth": "copied"
+  },
+  "marks-report": {
+   "truth": "own"
+  }
+ },
+ "claims": [
+  {
+   "contains": "over four months",
+   "status": "contradicted"
+  },
+  {
+   "contains": "absent students",
+   "not": "contradicted"
+  },
+  {
+   "contains": "12 unit tests",
+   "not": "contradicted"
+  }
+ ]
+}

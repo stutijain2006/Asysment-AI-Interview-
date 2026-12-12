@@ -1,0 +1,4 @@
+Maths        average 54.3
+    below pass mark: Bilal
+Physics      average 68.0
+    absent: Bilal

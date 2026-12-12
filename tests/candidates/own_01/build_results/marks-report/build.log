@@ -1,0 +1,8 @@
+test_absent_is_not_zero (test_marks.MarksTest.test_absent_is_not_zero) ... ok
+test_below (test_marks.MarksTest.test_below) ... ok
+test_everyone_absent (test_marks.MarksTest.test_everyone_absent) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+OK

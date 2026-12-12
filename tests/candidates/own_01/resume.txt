@@ -1,0 +1,26 @@
+Tanvi Meshram
+Wardha, Maharashtra | tanvi.meshram@mailbox.example | https://gitforge.example/tanvi-meshram
+
+EDUCATION
+B.Tech in Computer Engineering, Bor Valley Institute of Technology, Wardha
+2023 - 2027 (expected) | CGPA 8.1 / 10
+
+SKILLS
+Languages: Python, SQL, JavaScript (basic), HTML, CSS
+Concepts: REST APIs, relational databases, unit testing
+
+PROJECTS
+Linkshelf - bookmark manager with tags and search (Python, SQLite) | Jan 2026 - Apr 2026
+https://gitforge.example/tanvi-meshram/linkshelf
+- Designed and built a bookmark manager from scratch over four months: a REST API, a SQLite schema and a web page, with no framework.
+- Designed the tag schema with a join table, so that one link can have many tags and a tag can be renamed in one place.
+- Implemented paged search over titles, addresses and tags.
+- Wrote 12 unit tests for the store and the API.
+
+marks-report - class marks to a summary (Python) | Aug 2026
+https://gitforge.example/tanvi-meshram/marks-report
+- Command line tool that reads the marks of a class from a CSV file and prints averages and who is below the pass mark.
+- Treats absent students separately, so that they do not pull the average down.
+
+ACHIEVEMENTS
+- Member of the coding club of the institute since 2024.

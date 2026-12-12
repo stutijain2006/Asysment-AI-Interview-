@@ -1,0 +1,44 @@
+{
+ "id": "own_01",
+ "resume": {
+  "pdf": "resume.pdf",
+  "text": "resume.txt"
+ },
+ "job_description": "job_description.md",
+ "repos": [
+  {
+   "name": "linkshelf",
+   "url": "https://gitforge.example/tanvi-meshram/linkshelf",
+   "bundle": "repos/linkshelf.bundle"
+  },
+  {
+   "name": "marks-report",
+   "url": "https://gitforge.example/tanvi-meshram/marks-report",
+   "bundle": "repos/marks-report.bundle"
+  }
+ ],
+ "build_results": [
+  {
+   "repo": "linkshelf",
+   "status": "success",
+   "environment": "Docker image python:3.12.7-slim-bookworm",
+   "build_command": "python -m compileall -q shelf tests",
+   "build_exit_code": 0,
+   "build_log": "build_results/linkshelf/build.log",
+   "run_command": "python -m unittest discover -s tests -t . -v",
+   "run_exit_code": 0,
+   "run_output": "build_results/linkshelf/run_output.txt"
+  },
+  {
+   "repo": "marks-report",
+   "status": "success",
+   "environment": "Docker image python:3.12.7-slim-bookworm",
+   "build_command": "python -m unittest -v",
+   "build_exit_code": 0,
+   "build_log": "build_results/marks-report/build.log",
+   "run_command": "python marks.py sample.csv",
+   "run_exit_code": 0,
+   "run_output": "build_results/marks-report/run_output.txt"
+  }
+ ]
+}
