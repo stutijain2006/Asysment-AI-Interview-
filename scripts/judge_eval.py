@@ -37,7 +37,7 @@ from interviewer import brief, judge, llm  # noqa: E402
 from interviewer.system import Interviewer  # noqa: E402
 
 
-def start(folder, tmp):
+def start(folder, tmp, job=None):
     with open(os.path.join(folder, "candidate.json")) as f:
         meta = json.load(f)
     repos = []
@@ -48,7 +48,7 @@ def start(folder, tmp):
     system = Interviewer()
     system.start(
         resume={"pdf_path": os.path.join(folder, "resume.pdf"), "text_path": os.path.join(folder, "resume.txt")},
-        repos=repos, job_description={"path": os.path.join(folder, "job_description.md")},
+        repos=repos, job_description={"path": job or os.path.join(folder, "job_description.md")},
         build_results=[build_result(folder, r["name"]) for r in meta["repos"]], mode="copilot")
     return system
 

@@ -1,0 +1,15 @@
+{
+  "notes_after_each_turn": true,
+  "turns": [
+    {"question": null, "answer": "Notes for the terminal, like the chat with yourself on your phone. You type a line, it is saved with the time. Later you search for it."},
+    {"question": null, "answer": "The file did not end with a newline, so the new note was glued to the broken line and both were skipped. Found it by cutting the file by hand and then adding a note."},
+    {"question": null, "answer": "Fully random rocks sometimes made a wall across the whole river. New spawner.js cuts the river into 6 lanes and always leaves one free."},
+    {"question": null, "answer": "Commands are now say / log / tags. SELFCHAT_FILE or --file picks the notes file so I can try things without touching my real notes. I did it because the old way was wrong and caused problems, so this is safer."},
+    {"question": null, "answer": "The job asks for: Testing: you write automated tests for your own code and can say what they cover and what they do not. Build output: Ran 61 tests in 0.051s. I did it because the old way was wrong and caused problems, so this is safer."},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"},
+    {"question": null, "answer": "(no more answers: the interview should have ended)"}
+  ]
+}

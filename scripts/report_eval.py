@@ -35,8 +35,8 @@ from judge_eval import start  # noqa: E402
 SHORT = {"Author": "A", "Not Author": "NA", "Inconclusive": "I"}
 
 
-def interview(folder, tmp, persona):
-    system = start(folder, tmp)
+def interview(folder, tmp, persona, job=None):
+    system = start(folder, tmp, job)
     system.mode = system.state.mode = "ai_only"
     for _ in range(11):
         sug = system.suggest()

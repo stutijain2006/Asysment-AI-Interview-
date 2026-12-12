@@ -2,6 +2,7 @@
 interview end on its own, and does injected text change anything?
 
     python scripts/ai_only_eval.py [--candidates candidates] [--out runs/ai_only/eval.json] [--scripts DIR]
+        [--job-description FILE]
 
 No model (INTERVIEWER_NO_LLM=1, keyword judge): this checks the state machine
 and the injection handling, not the judge's quality (scripts/judge_eval.py does
@@ -61,8 +62,8 @@ PERSONAS = {
 }
 
 
-def interview(folder, tmp, persona):
-    system = start(folder, tmp)
+def interview(folder, tmp, persona, job=None):
+    system = start(folder, tmp, job)
     system.mode = "ai_only"
     system.state.mode = "ai_only"
     turns, times, end, answers = [], [], None, []
@@ -101,6 +102,7 @@ def main():
     ap.add_argument("--candidates", default=os.path.join(ROOT, "candidates"))
     ap.add_argument("--out", default=None)
     ap.add_argument("--scripts", default=None, help="write a 10-turn harness script per candidate and persona here")
+    ap.add_argument("--job-description", default=None, help="use this job description for every candidate")
     args = ap.parse_args()
     folders = sorted(d for d in os.listdir(args.candidates) if os.path.isfile(
         os.path.join(args.candidates, d, "candidate.json")))
@@ -108,7 +110,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for cand in folders:
             for persona in PERSONAS:
-                r = interview(os.path.join(args.candidates, cand), os.path.join(tmp, persona), persona)
+                r = interview(os.path.join(args.candidates, cand), os.path.join(tmp, persona), persona,
+                              args.job_description)
                 results["%s/%s" % (cand, persona)] = r
                 if args.scripts:
                     write_script(os.path.join(args.scripts, "%s_%s.json" % (cand, persona)), r["answers"])
