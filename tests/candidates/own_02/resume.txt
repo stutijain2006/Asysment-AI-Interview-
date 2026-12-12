@@ -1,0 +1,26 @@
+Farhan Qureshi
+farhan.qureshi@mailbox.example | Burhanpur, Madhya Pradesh | https://gitforge.example/farhan-q
+
+EDUCATION
+B.Tech in Information Technology, Tapti College of Technology, Burhanpur
+2023 - 2027 (expected) | CGPA 7.4 / 10
+
+SKILLS
+Languages: JavaScript, Go, HTML, CSS
+Tools: Node.js, Git, Linux
+
+PROJECTS
+Labslot - booking system for lab equipment (Node.js) | Feb 2026 - Mar 2026
+https://gitforge.example/farhan-q/labslot
+- Sole developer of a booking system for the equipment of the electronics lab, with a REST API and a web page.
+- Implemented the overlap check that refuses two bookings of the same machine at the same time.
+- Designed the waitlist that gives a cancelled slot to the next student.
+- Built the week view in the browser and the CSV export for the lab assistant.
+
+wordtrail - word frequency over time in a folder of notes (Go) | Jul 2026
+https://gitforge.example/farhan-q/wordtrail
+- Command line tool in Go that counts a word per month over dated note files and draws the counts as bars.
+- Reads the files with a pool of goroutines and keeps the output in date order.
+
+ACHIEVEMENTS
+- Organised the inter-college robotics stall, February 2026.

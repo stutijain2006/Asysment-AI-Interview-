@@ -1,0 +1,28 @@
+{
+ "about": "Honest author. mdtoc fails because of a file name whose case only matters on Linux, raincheck because requests cannot be downloaded without network.",
+ "projects": {
+  "mdtoc": {
+   "truth": "own",
+   "build_fault": "packaging",
+   "build_cause": "wrong_case"
+  },
+  "raincheck": {
+   "truth": "own",
+   "build_fault": "environment"
+  }
+ },
+ "claims": [
+  {
+   "contains": "6 tests",
+   "not": "contradicted"
+  },
+  {
+   "contains": "code fences",
+   "not": "contradicted"
+  },
+  {
+   "contains": "with requests",
+   "not": "contradicted"
+  }
+ ]
+}

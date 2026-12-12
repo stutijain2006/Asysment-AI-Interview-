@@ -1,0 +1,44 @@
+{
+ "id": "own_03",
+ "resume": {
+  "pdf": "resume.pdf",
+  "text": "resume.txt"
+ },
+ "job_description": "job_description.md",
+ "repos": [
+  {
+   "name": "mdtoc",
+   "url": "https://gitforge.example/nandita-rao/mdtoc",
+   "bundle": "repos/mdtoc.bundle"
+  },
+  {
+   "name": "raincheck",
+   "url": "https://gitforge.example/nandita-rao/raincheck",
+   "bundle": "repos/raincheck.bundle"
+  }
+ ],
+ "build_results": [
+  {
+   "repo": "mdtoc",
+   "status": "failure",
+   "environment": "Docker image node:22.12.0-bookworm-slim",
+   "build_command": "npm test",
+   "build_exit_code": 1,
+   "build_log": "build_results/mdtoc/build.log",
+   "run_command": null,
+   "run_exit_code": null,
+   "run_output": null
+  },
+  {
+   "repo": "raincheck",
+   "status": "failure",
+   "environment": "Docker image python:3.12.7-slim-bookworm",
+   "build_command": "pip install --no-cache-dir -r requirements.txt && python -m unittest discover -s tests -v",
+   "build_exit_code": 1,
+   "build_log": "build_results/raincheck/build.log",
+   "run_command": null,
+   "run_exit_code": null,
+   "run_output": null
+  }
+ ]
+}

@@ -1,0 +1,54 @@
+
+> labslot@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: back to back bookings do not overlap
+ok 1 - back to back bookings do not overlap
+  ---
+  duration_ms: 1.26704
+  ...
+# Subtest: a booking inside another one overlaps
+ok 2 - a booking inside another one overlaps
+  ---
+  duration_ms: 0.209433
+  ...
+# Subtest: the same slot on another machine is free
+ok 3 - the same slot on another machine is free
+  ---
+  duration_ms: 0.882584
+  ...
+# Subtest: at most three hours
+ok 4 - at most three hours
+  ---
+  duration_ms: 0.260072
+  ...
+# Subtest: names with a comma are quoted
+ok 5 - names with a comma are quoted
+  ---
+  duration_ms: 1.466091
+  ...
+# Subtest: book, clash, cancel
+ok 6 - book, clash, cancel
+  ---
+  duration_ms: 72.515778
+  ...
+# Subtest: bad body is 400
+ok 7 - bad body is 400
+  ---
+  duration_ms: 8.294537
+  ...
+# Subtest: the first one that fits gets the slot
+ok 8 - the first one that fits gets the slot
+  ---
+  duration_ms: 2.461075
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 258.454962

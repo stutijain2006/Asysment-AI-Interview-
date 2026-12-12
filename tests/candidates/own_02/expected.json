@@ -1,0 +1,36 @@
+{
+ "about": "Group over-claimer. Three people wrote labslot; the overlap check is Keerthana's, the server and the waitlist are Samuel's. The web page and the CSV export are the candidate's. wordtrail is his own.",
+ "projects": {
+  "labslot": {
+   "truth": "own part"
+  },
+  "wordtrail": {
+   "truth": "own",
+   "shows": [
+    "Go"
+   ]
+  }
+ },
+ "claims": [
+  {
+   "contains": "Sole developer",
+   "status": "contradicted"
+  },
+  {
+   "contains": "overlap check",
+   "status": "contradicted"
+  },
+  {
+   "contains": "waitlist",
+   "status": "contradicted"
+  },
+  {
+   "contains": "CSV export",
+   "status": "verified"
+  },
+  {
+   "contains": "goroutines",
+   "not": "contradicted"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+Nandita Rao
+nandita.rao@mailbox.example | Shivamogga, Karnataka | https://gitforge.example/nandita-rao
+
+EDUCATION
+B.E. in Information Science, Tungabhadra College of Engineering, Shivamogga
+2023 - 2027 (expected) | CGPA 7.9 / 10
+
+SKILLS
+Languages: JavaScript, Python, HTML
+Tools: Node.js, Git, Linux command line
+
+PROJECTS
+mdtoc - table of contents for Markdown files (Node.js) | Jul 2026 - Aug 2026
+https://gitforge.example/nandita-rao/mdtoc
+- Command line tool that reads a Markdown file and writes a table of contents with links to its headings.
+- Skips headings inside code fences and numbers repeated headings the way the website does.
+- Wrote 6 tests with the Node.js test runner.
+
+raincheck - rain alerts for the hostel laundry line (Python) | Sep 2026
+https://gitforge.example/nandita-rao/raincheck
+- Script that reads an hourly forecast and prints the dry windows long enough to dry clothes.
+- Fetches the forecast over HTTP with requests and keeps the last copy on disk for when the network is down.
+
+ACHIEVEMENTS
+- Wrote the maintenance scripts of the college library website, 2025 - 2026.

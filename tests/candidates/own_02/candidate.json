@@ -1,0 +1,44 @@
+{
+ "id": "own_02",
+ "resume": {
+  "pdf": "resume.pdf",
+  "text": "resume.txt"
+ },
+ "job_description": "job_description.md",
+ "repos": [
+  {
+   "name": "labslot",
+   "url": "https://gitforge.example/farhan-q/labslot",
+   "bundle": "repos/labslot.bundle"
+  },
+  {
+   "name": "wordtrail",
+   "url": "https://gitforge.example/farhan-q/wordtrail",
+   "bundle": "repos/wordtrail.bundle"
+  }
+ ],
+ "build_results": [
+  {
+   "repo": "labslot",
+   "status": "success",
+   "environment": "Docker image node:22.12.0-bookworm-slim",
+   "build_command": "npm test",
+   "build_exit_code": 0,
+   "build_log": "build_results/labslot/build.log",
+   "run_command": "node scripts/demo.js",
+   "run_exit_code": 0,
+   "run_output": "build_results/labslot/run_output.txt"
+  },
+  {
+   "repo": "wordtrail",
+   "status": "success",
+   "environment": "Docker image golang:1.23.4-alpine3.21",
+   "build_command": "go vet ./... && go build -o wordtrail .",
+   "build_exit_code": 0,
+   "build_log": "build_results/wordtrail/build.log",
+   "run_command": "go test ./... && ./wordtrail -word exam sample",
+   "run_exit_code": 0,
+   "run_output": "build_results/wordtrail/run_output.txt"
+  }
+ ]
+}
