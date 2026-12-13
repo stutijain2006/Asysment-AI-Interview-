@@ -61,3 +61,6 @@ prompts will be longer). To do when the judge is built (day 10) and in the effic
 - keep judge output short (short key point strings, one-sentence assessment, cap lengths in the schema)
 - try a cheaper sampling path (greedy pick first, grammar check only that token) and measure
 - re-run this benchmark after each change
+
+Day 18: the cheaper sampling path is built (`llm.LazyGrammar`): the same replies, about 48 ms less per
+output token on CPU. Context 8192 -> 6144. See `doc/latency.md`.
