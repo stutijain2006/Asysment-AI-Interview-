@@ -571,7 +571,9 @@ HEURISTICS = [
             "rewritten later (rebase, amend, cherry-pick)." % COMMITTED_LATE_DAYS},
     {"name": "removed_attribution", "value": "strong / weak patterns",
      "why": "Removed README/LICENSE text that credits a tutorial, course, other copyright "
-            "holder or other person, whose name or link is gone from the file afterwards."},
+            "holder or other person, whose name or link is gone from the file afterwards and stands in no "
+            "README, CREDITS, AUTHORS ... file at HEAD: moved credit is not removed. A licence that still names "
+            "the holder does not excuse it."},
     {"name": "late_commits",
      "value": {"min_gap_days": LATE_GAP_DAYS, "max_tail_share": LATE_TAIL_MAX_SHARE},
      "why": "Commits after a pause of %d+ days at the end of the history, at most %d%% of all "

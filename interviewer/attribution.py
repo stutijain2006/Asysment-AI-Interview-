@@ -3,7 +3,9 @@
 For every commit that changes a README, LICENSE, NOTICE, AUTHORS, ... file, the
 file before and after is compared line by line. A removed block counts when it
 looks like credit (heuristics.ATTRIBUTION_*) and a name, title or link in it is
-gone from the file afterwards and is not one of the repo's own authors.
+gone from the file afterwards and is not one of the repo's own authors. Credit that
+moved is not removed: a name still in a README, CREDITS, AUTHORS ... file at HEAD does
+not count. A licence does not excuse it: a copy can keep the licence and drop the credit.
 
 Also lists copyright holders in license files at HEAD who are none of the authors.
 """
@@ -16,10 +18,12 @@ from .heuristics import (ATTRIBUTION_STRONG, ATTRIBUTION_WEAK, COPYRIGHT_LINE, C
                          DOC_FILE)
 
 MAX_QUOTE = 400
+LICENCE_FILE = re.compile(r"licen[cs]e|copying", re.IGNORECASE)
 
 
 def _words(text):
-    return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if len(w) >= 3}
+    """Words of 2+ letters in any script: a short name (Li Ng) or one in another alphabet is a name too."""
+    return {w for w in re.split(r"[\W_]+", text.lower()) if len(w) >= 2}
 
 
 def author_words(commits):
@@ -43,23 +47,32 @@ def _quote(lines):
     return text if len(text) <= MAX_QUOTE else text[:MAX_QUOTE] + "..."
 
 
-def removed_credit(old, new, own):
-    """Removed blocks of old -> new that drop credit. Returns findings without commit info."""
+def _flat(text):
+    return " ".join(text.lower().split())
+
+
+def removed_credit(old, new, own, standing=""):
+    """Removed blocks of old -> new that drop credit. Returns findings without commit info.
+
+    standing: text of the files that credit people now; what they still name is not dropped."""
     new_text = "\n".join(new).lower()
+    standing = _flat(standing)
     found = []
     sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
     for op, i1, i2, j1, j2 in sm.get_opcodes():
         if op not in ("delete", "replace"):
             continue
         block = old[i1:i2]
-        text = " ".join(block)
+        # a blank line ends a name: "## Credits", "", "The reader ..." is not "Credits The"
+        text = " ".join(line if line.strip() else "\n" for line in block)
         strong = ATTRIBUTION_STRONG.search(text)
         if not strong and not ATTRIBUTION_WEAK.search(text):
             continue
         dropped = []
         for m in CREDIT_TOKEN.finditer(text):
             tok = m.group(0).rstrip(".,;:*")
-            if tok.lower() not in new_text and not _is_author(tok, own) and tok not in dropped:
+            if tok.lower() not in new_text and _flat(tok) not in standing and not _is_author(tok, own) \
+                    and tok not in dropped:
                 dropped.append(tok)
         if not dropped:
             continue
@@ -71,6 +84,15 @@ def removed_credit(old, new, own):
             "dropped": dropped,
         })
     return found
+
+
+def standing_credit(path):
+    """The text at HEAD of the files that credit people, licences left out."""
+    out = gitrepo.run(path, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"])
+    files = [p for p in out.decode("utf-8", "replace").split("\0")
+             if DOC_FILE.search(p) and not LICENCE_FILE.search(p)]
+    return "\n".join("\n".join(gitrepo.text_lines(b) or [])
+                     for b in gitrepo.read_revs(path, ["HEAD:" + p for p in files]) if b is not None)
 
 
 def scan_history(path, commits, stats, ids):
@@ -86,6 +108,7 @@ def scan_history(path, commits, stats, ids):
     for c, file in jobs:
         revs += ["%s:%s" % (c["parents"][0], file), "%s:%s" % (c["commit"], file)]
     blobs = gitrepo.read_revs(path, revs)
+    standing = standing_credit(path) if jobs else ""
 
     findings = []
     for n, (c, file) in enumerate(jobs):
@@ -93,7 +116,7 @@ def scan_history(path, commits, stats, ids):
         new = gitrepo.text_lines(blobs[2 * n + 1]) or []
         if old is None:
             continue
-        for f in removed_credit(old, new, own):
+        for f in removed_credit(old, new, own, standing):
             a = c["author"]
             findings.append(dict(f, commit=c["commit"], path=file,
                                  author=ids[(a["name"], a["email"])]))

@@ -19,15 +19,18 @@ the file before and after is compared line by line (difflib). A removed block is
 
 1. it reads like credit: strong words (tutorial, course, series, copyright, based on, forked
    from, ...) or weak ones (by, thanks, author, ...), and
-2. a name, title, link or email in it is gone from the whole file afterwards, and
+2. a name, title, link or email in it is gone from the whole file afterwards, and is in no README,
+   CREDITS, AUTHORS, NOTICE ... file at HEAD (licence files do not count here: a copy can keep the
+   licence and still drop the credit), and
 3. that name is not one of the repo's own authors.
 
-Point 2 means moving a credit to another section is fine; point 3 means rewriting your own
+Point 2 means moving a credit to another section or file is fine; point 3 means rewriting your own
 "made by me" line is fine. Findings carry the commit, the old line range and the removed text,
 plus what replaced it.
 
 Licence holders: `Copyright (c) <year> <holder>` lines in licence files at HEAD where the holder
-shares no word with any author name or email name. Template placeholders (`[fullname]`) are
+shares no word with any author name or email name (words of 2+ letters in any alphabet, so "Li Ng"
+and names not in Latin letters are recognised too). Template placeholders (`[fullname]`) are
 skipped. Each one carries the commits that wrote the line (git blame).
 
 ## Late commits

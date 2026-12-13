@@ -67,6 +67,38 @@ class AttributionTest(unittest.TestCase):
         finally:
             r.close()
 
+    def test_heading_is_not_glued_to_a_name(self):
+        old = ["# T", "", "## Credits", "", "The reader is from the tutorial by Jane Roe."]
+        found = attribution.removed_credit(old, ["# T"], OWN)
+        self.assertEqual(found[0]["dropped"], ["Jane Roe"])
+
+    def test_credit_moved_to_another_file(self):
+        r = Repo()
+        try:
+            r.write("README.md", "# Tally\n\nThe reader is from the tutorial by Jane Roe.\n")
+            r.write("app.py", lines(50))
+            r.commit("import", *ASHA, T0)
+            r.write("README.md", "# Tally\n\nSee CREDITS.md.\n")
+            r.write("CREDITS.md", "The reader is from the tutorial by Jane\nRoe.\n")
+            r.commit("credits in their own file", *ASHA, T0 + 600)
+            self.assertEqual(forensics.analyse(r.path, "tally")["attribution"]["removed"], [])
+            r.git("rm", "-q", "CREDITS.md")
+            r.commit("cleanup", *ASHA, T0 + 1200)
+            removed = forensics.analyse(r.path, "tally")["attribution"]["removed"]
+            self.assertEqual({f["path"] for f in removed}, {"README.md", "CREDITS.md"})
+        finally:
+            r.close()
+
+    def test_own_licence_with_a_short_or_non_latin_name(self):
+        for name in ("Li Ng", "\u041e\u043b\u044c\u0433\u0430 \u041a\u0438\u043c", "\u738b\u4f1f"):
+            r = Repo()
+            try:
+                r.write("LICENSE", "MIT License\n\nCopyright (c) 2026 %s\n" % name)
+                r.commit("licence", name, "dev7@x.example", T0)
+                self.assertEqual(forensics.analyse(r.path, "x")["attribution"]["license_holders"], [], name)
+            finally:
+                r.close()
+
     def test_own_and_template_licence_are_fine(self):
         r = Repo()
         try:
