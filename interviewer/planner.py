@@ -18,6 +18,8 @@ import re
 
 from . import gitrepo, injection, late
 from .claims import _is_test_path, ev_code, ev_commit
+from .factsheet import NOT_CODE
+from .forensics import language
 from .heuristics import (AREA_CAP, DECISION_SUBJECT, FIT_NOT_ADDABLE, HOW_MIN_LINES, KIND_CAP, KIND_WEIGHT,
                          PLAN_QUESTIONS, POINTS_BONUS, PROJECT_FACTOR, SAME_KIND_FACTOR, is_generated)
 from .relevance import status
@@ -125,7 +127,9 @@ class History:
             code = [(a, p) for a, p in files if not late.is_doc(p)]
             usable = (not r["merge"] and sha not in flagged and sha not in cosmetic
                       and clean(r["subject"]) is not None and (not body or clean(body) is not None))
-            self.rows.append(dict(r, body=body, code_files=sorted(code, key=lambda ap: (-ap[0], ap[1])),
+            # source files first: a sample log or a JSON fixture can add more lines than the code (logtally)
+            self.rows.append(dict(r, body=body, code_files=sorted(code, key=lambda ap: (
+                                      language(ap[1]) in NOT_CODE, -ap[0], ap[1])),
                                   usable=usable, bulk=sha in bulk))
 
     def own(self):
@@ -296,7 +300,14 @@ def flag_questions(p, hist):
     built = p["built"]
     if built and built.get("status") == "failure" and built.get("evidence"):
         cause = built.get("cause") or {}
-        if cause.get("fault") == "packaging" and cause.get("missing"):
+        if cause.get("fault") == "packaging" and cause.get("missing") and cause.get("kind") == "wrong_case":
+            out.append(question(
+                "missing_file", name,
+                "The build of %s fails because the code asks for %s, but the repository has %s. What is in %s, "
+                "and how would you fix the build?" % (name, cause["missing"], cause["at"], cause["at"]),
+                "why %s is not found (the repository has %s)" % (cause["missing"], cause["at"]), built["evidence"],
+                [cause.get("explanation", "")], key="build"))
+        elif cause.get("fault") == "packaging" and cause.get("missing"):
             out.append(question(
                 "missing_file", name,
                 "The build of %s fails because %s is not in the repository. What is in %s, and how would you "
@@ -313,8 +324,24 @@ def flag_questions(p, hist):
     return out
 
 
-def job_questions(p, job):
-    """One requirement the code shows (not a bare language) and one it does not, must-have first."""
+def _not_mine(repo, hist, evidence):
+    """True when the code a question cites was mostly written by others (team repositories only, git blame)."""
+    if repo is None or hist is None or len(hist.facts["authors"]) < 2 or not hist.mine:
+        return False
+    for e in evidence:
+        if e.get("type") == "code" and e["path"] in repo.text:
+            try:
+                owners = repo.blame(e["path"])[e["start_line"] - 1:e["end_line"]]
+            except gitrepo.GitError:
+                return False
+            return sum(1 for c in owners if c in hist.mine) < 0.5 * max(len(owners), 1)
+    return False
+
+
+def job_questions(p, job, shown_elsewhere=frozenset(), hist=None):
+    """One requirement the code shows (not a bare language) and one it does not, must-have first. A requirement
+    another of the candidate's projects shows is not asked as missing here (own_02: "Labslot does not use Go, how
+    would you add it?" while the other project is all Go)."""
     fit = p["fit"]
     if not fit:
         return []
@@ -324,7 +351,9 @@ def job_questions(p, job):
 
     def order(r):
         return (r["kind"] != "must", -r["score"], r["requirement"])
-    shown = [r for r in rows if status(r) == "shown" and r["phrase"] and "of the code" not in r["phrase"]]
+    # in a team repository only code the candidate wrote (own_02: the REST server was a teammate's)
+    shown = [r for r in rows if status(r) == "shown" and r["phrase"] and "of the code" not in r["phrase"]
+             and not _not_mine(p["repo_obj"], hist, r["evidence"][:1])]
     for r in sorted(shown, key=order)[:2]:
         out.append(question(
             "fit_shown", p["name"],
@@ -335,7 +364,7 @@ def job_questions(p, job):
             key="fit:" + r["requirement"]))
     # a requirement a contradicted claim is about is already asked about through the claim
     claimed = " ".join(c["claim"].lower() for c in p["claims"] if c["status"] == "contradicted")
-    missing = [r for r in rows if status(r) == "missing"
+    missing = [r for r in rows if status(r) == "missing" and r["requirement"] not in shown_elsewhere
                and not set(r["detectors"] or [r["concept"]]) & set(FIT_NOT_ADDABLE)
                and not re.search(r"\b%s\b" % re.escape(r["name"].lower()), claimed)]
     for r in sorted(missing, key=lambda r: (r["kind"] != "must", r["requirement"]))[:2]:
@@ -348,7 +377,7 @@ def job_questions(p, job):
     return out
 
 
-def project_questions(p, index, job):
+def project_questions(p, index, job, shown_elsewhere=frozenset()):
     """The whole bank for one project. p: name, rank, repo_obj, facts, built, sheet, claims, fit, cand."""
     out = []
     readme = [f for f in p["sheet"] if f["kind"] in ("readme", "code")]
@@ -358,7 +387,7 @@ def project_questions(p, index, job):
                             "In a few sentences, what does %s do, and how did you build it?" % p["name"],
                             "what the project does (no repository)",
                             [{"type": "resume", "quote": quote}] if quote else []))
-        return out + flag_questions(p, None) + job_questions(p, job)
+        return out + flag_questions(p, None) + job_questions(p, job, shown_elsewhere)
     hist = History(p["repo_obj"], p["facts"], p["cand"])
     out.append(question("what", p["name"], "In a few sentences, what does %s do, and who would use it?" % p["name"],
                         "what %s does" % p["name"], [e for f in readme for e in f["evidence"]][:2]))
@@ -377,7 +406,7 @@ def project_questions(p, index, job):
             "If %s had to handle a hundred times more %s, what would break first, and what would you change?" % (
                 p["name"], load),
             "scaling %s to a hundred times more %s" % (p["name"], load), main_file["evidence"]))
-    out += job_questions(p, job)
+    out += job_questions(p, job, shown_elsewhere, hist)
     return out
 
 
@@ -393,7 +422,9 @@ def plan(projects, index, job):
     """(plan, bank). projects in brief order, each a dict for project_questions."""
     bank = []
     for rank, p in enumerate(projects):
-        for k, q in enumerate(project_questions(p, index, job)):
+        others = {r["requirement"] for o in projects if o is not p and o["fit"]
+                  for r in o["fit"]["requirements"] if status(r) == "shown"}
+        for k, q in enumerate(project_questions(p, index, job, others)):
             if not q["evidence"]:
                 continue
             q["weight"] = score(q, rank)
