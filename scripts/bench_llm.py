@@ -5,12 +5,16 @@ peak RAM, and checks that repeated runs give the same output.
 
     python scripts/bench_llm.py models/qwen2.5-coder-7b-instruct-q4_k_m.gguf
     python scripts/bench_llm.py MODEL --gpu-layers -1      (on the T4)
+    python scripts/bench_llm.py MODEL --gpu-layers -1 --ctx 8192 --plain-grammar --no-mmap    (day 18 settings)
+
+On a GPU it also reads this process's VRAM from nvidia-smi after the runs.
 """
 
 import argparse
 import json
 import os
 import resource
+import subprocess
 import sys
 import time
 
@@ -82,6 +86,20 @@ def peak_rss_mb():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
+def vram_mb():
+    """VRAM nvidia-smi gives this process, or None (no GPU, no nvidia-smi)."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        pid, _, mb = line.partition(",")
+        if pid.strip() == str(os.getpid()):
+            return int(mb.strip())
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
@@ -89,9 +107,14 @@ def main():
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--max-tokens", type=int, default=256)
+    ap.add_argument("--ctx", type=int, default=None, help="context size (default: llm.CONTEXT)")
+    ap.add_argument("--plain-grammar", action="store_true", help="llama-cpp-python's own grammar sampling")
+    ap.add_argument("--no-mmap", action="store_true", help="read the model file instead of mapping it")
     args = ap.parse_args()
 
-    llm = LLM(args.model, gpu_layers=args.gpu_layers, threads=args.threads)
+    kw = {"n_ctx": args.ctx} if args.ctx else {}
+    llm = LLM(args.model, gpu_layers=args.gpu_layers, threads=args.threads, lazy=not args.plain_grammar,
+              mmap=not args.no_mmap, **kw)
     t = time.time()
     llama = llm.load()
     load_s = time.time() - t
@@ -122,6 +145,9 @@ def main():
     result = {
         "model": os.path.basename(args.model),
         "gpu_layers": args.gpu_layers,
+        "ctx": llm.n_ctx,
+        "grammar": "plain" if args.plain_grammar else "lazy",
+        "mmap": not args.no_mmap,
         "load_seconds": round(load_s, 2),
         "prompt_tokens": n_prompt,
         "output_tokens_approx": n_out,
@@ -130,6 +156,7 @@ def main():
         "call_seconds": [round(x, 2) for x in times],
         "same_output_every_run": len(set(outputs)) == 1,
         "peak_ram_mb": round(peak_rss_mb()),
+        "vram_mb": vram_mb(),
     }
     print(json.dumps(result, indent=2))
     print(outputs[-1], file=sys.stderr)
