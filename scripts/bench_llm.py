@@ -5,7 +5,7 @@ peak RAM, and checks that repeated runs give the same output.
 
     python scripts/bench_llm.py models/qwen2.5-coder-7b-instruct-q4_k_m.gguf
     python scripts/bench_llm.py MODEL --gpu-layers -1      (on the T4)
-    python scripts/bench_llm.py MODEL --gpu-layers -1 --ctx 8192 --plain-grammar --no-mmap    (day 18 settings)
+    python scripts/bench_llm.py MODEL --gpu-layers -1 --ctx 8192 --plain-grammar --mmap    (settings before day 18)
 
 On a GPU it also reads this process's VRAM from nvidia-smi after the runs.
 """
@@ -109,12 +109,13 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=256)
     ap.add_argument("--ctx", type=int, default=None, help="context size (default: llm.CONTEXT)")
     ap.add_argument("--plain-grammar", action="store_true", help="llama-cpp-python's own grammar sampling")
-    ap.add_argument("--no-mmap", action="store_true", help="read the model file instead of mapping it")
+    ap.add_argument("--mmap", action="store_true", help="map the model file (default: read it, as llm.MMAP)")
+    ap.add_argument("--no-mmap", action="store_true", help="read the model file (the default; kept for old commands)")
     args = ap.parse_args()
 
     kw = {"n_ctx": args.ctx} if args.ctx else {}
     llm = LLM(args.model, gpu_layers=args.gpu_layers, threads=args.threads, lazy=not args.plain_grammar,
-              mmap=not args.no_mmap, **kw)
+              mmap=args.mmap and not args.no_mmap, **kw)
     t = time.time()
     llama = llm.load()
     load_s = time.time() - t
@@ -147,7 +148,7 @@ def main():
         "gpu_layers": args.gpu_layers,
         "ctx": llm.n_ctx,
         "grammar": "plain" if args.plain_grammar else "lazy",
-        "mmap": not args.no_mmap,
+        "mmap": llm.mmap,
         "load_seconds": round(load_s, 2),
         "prompt_tokens": n_prompt,
         "output_tokens_approx": n_out,

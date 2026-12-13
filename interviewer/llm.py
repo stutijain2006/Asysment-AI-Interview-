@@ -26,8 +26,10 @@ SEED = 1234
 CONTEXT = int(os.environ.get("INTERVIEWER_CONTEXT", "6144"))
 # "0" turns the lazy grammar off (for timing it against the plain one)
 LAZY_GRAMMAR = os.environ.get("INTERVIEWER_LAZY_GRAMMAR", "1") != "0"
-# "0" reads the model file instead of mapping it (measured on the T4 for resident memory, doc/latency.md)
-MMAP = os.environ.get("INTERVIEWER_MMAP", "1") != "0"
+# The model file is read, not mapped: on the T4 the weights go to VRAM either way, and without the map the
+# process keeps 909 MB of RAM instead of 2,744, at the same speed and with the same replies (doc/latency.md).
+# "1" maps it again.
+MMAP = os.environ.get("INTERVIEWER_MMAP", "0") == "1"
 
 
 class LazyGrammar:

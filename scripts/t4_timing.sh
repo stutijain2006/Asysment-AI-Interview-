@@ -3,7 +3,7 @@
 #   pip install <llama-cpp-python CUDA wheel> && pip install -r requirements.txt && sh scripts/get_model.sh
 # Writes runs/t4/ (doc/latency.md says what each part is for):
 #   1. bench: the day 2 prompt with the settings before day 18 (context 8192, llama-cpp-python's own grammar
-#      sampling) and after (6144, lazy grammar), the lazy grammar alone, 4096, and without mmap; RAM, VRAM, time
+#      sampling, model file mapped) and after (6144, lazy grammar, file read), and each change alone; RAM, VRAM
 #   2. judge eval 3 times (must be identical) and once with the old grammar sampling (must be identical too)
 #   3. harness runs with the model in brief and judge: AI-only (genuine and injected personas, must end on their
 #      own) and the demo script in copilot mode for the 6 sample candidates, copilot for our own candidates
@@ -32,8 +32,8 @@ printf "| step | peak VRAM MiB (whole GPU) |\n| --- | --- |\n" > "$OUT/vram.md"
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv > "$OUT/gpu.txt"
 
 # 1. bench
-for cfg in "before:--ctx 8192 --plain-grammar" "lazy:--ctx 8192" "after:--ctx 6144" "ctx4096:--ctx 4096" \
-           "after-nommap:--ctx 6144 --no-mmap"; do
+for cfg in "before:--ctx 8192 --plain-grammar --mmap" "lazy:--ctx 8192 --mmap" "after-mmap:--ctx 6144 --mmap" \
+           "ctx4096:--ctx 4096 --mmap" "after:--ctx 6144"; do
     name=${cfg%%:*}; flags=${cfg#*:}
     start_vram "bench-$name"
     # shellcheck disable=SC2086
@@ -44,14 +44,14 @@ python3 - "$OUT" <<'EOF' | tee "$OUT/bench.md"
 import json, os, sys
 print("| settings | ctx | grammar | mmap | load s | prompt tok | gen tok/s | s per call (3 runs) | same x3 | peak RAM MB | VRAM MB |")
 print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-for name in ("before", "lazy", "after", "ctx4096", "after-nommap"):
+for name in ("before", "lazy", "after-mmap", "ctx4096", "after"):
     with open(os.path.join(sys.argv[1], "bench-%s.json" % name)) as f:
         b = json.load(f)
     print("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
         name, b["ctx"], b["grammar"], b["mmap"], b["load_seconds"], b["prompt_tokens"], b["gen_tokens_per_s"],
         ", ".join(str(x) for x in b["call_seconds"]), b["same_output_every_run"], b["peak_ram_mb"], b["vram_mb"]))
 EOF
-for name in lazy after ctx4096 after-nommap; do    # the reply is the last line bench_llm writes to stderr
+for name in lazy after-mmap ctx4096 after; do    # the reply is the last line bench_llm writes to stderr
     [ "$(tail -n 1 "$OUT/bench-before.err")" = "$(tail -n 1 "$OUT/bench-$name.err")" ] \
         && echo "bench $name: same reply as before" || echo "bench $name: reply DIFFERS from before"
 done | tee -a "$OUT/bench.md"
