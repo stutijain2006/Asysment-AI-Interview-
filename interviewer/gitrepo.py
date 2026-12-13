@@ -113,7 +113,7 @@ def blame_commits(path, file, start, end):
     out = run(path, ["blame", "--porcelain", "-L", "%d,%d" % (start, end), "HEAD", "--", file])
     shas = []
     for line in out.decode("utf-8", "replace").split("\n"):
-        m = re.match(r"^([0-9a-f]{40}) \d+ \d+", line)
+        m = re.match(r"^([0-9a-f]{64}|[0-9a-f]{40}) \d+ \d+", line)
         if m and m.group(1) not in shas:
             shas.append(m.group(1))
     return sorted(shas)
@@ -128,7 +128,7 @@ def blame_lines(path, file):
     out = run(path, ["blame", "--porcelain", "-w", "HEAD", "--", file])
     owners = {}
     for line in out.decode("utf-8", "replace").split("\n"):
-        m = re.match(r"^([0-9a-f]{40}) \d+ (\d+)", line)
+        m = re.match(r"^([0-9a-f]{64}|[0-9a-f]{40}) \d+ (\d+)", line)
         if m:
             owners[int(m.group(2))] = m.group(1)
     return [owners.get(i) for i in range(1, max(owners, default=0) + 1)]
@@ -222,7 +222,7 @@ def numstat(path):
         tok = tokens[i].lstrip("\n")
         i += 1
         if tok.startswith("\x1e") and len(tok) >= 41:
-            current = tok[1:41]
+            current = tok[1:].strip()       # 40 hex digits, or 64 in a SHA-256 repository
             result[current] = []
             continue
         if current is None or not tok:

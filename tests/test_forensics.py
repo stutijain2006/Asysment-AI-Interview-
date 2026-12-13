@@ -22,9 +22,9 @@ T0 = 1767225600  # 2026-01-01 00:00 UTC
 class Repo:
     """A throwaway repo with full control of authors and dates."""
 
-    def __init__(self):
+    def __init__(self, object_format="sha1"):
         self.path = tempfile.mkdtemp()
-        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "-b", "main", "--object-format=" + object_format)
 
     def git(self, *args, env=None):
         full = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -201,6 +201,24 @@ class TimeTest(unittest.TestCase):
         self.assertEqual(gitrepo.iso_time(T0, "+0530"), "2026-01-01T05:30:00+05:30")
         self.assertEqual(gitrepo.iso_time(T0, "-0800"), "2025-12-31T16:00:00-08:00")
         self.assertEqual(gitrepo.iso_time(T0, "+9999"), "2026-01-01T00:00:00+00:00")
+
+
+
+class Sha256RepoTest(unittest.TestCase):
+    """A repository with 64-digit commit ids (found by the scout on GitHub): lines and blame still count."""
+
+    def test_lines_and_blame(self):
+        r = Repo("sha256")
+        try:
+            r.write("a.py", lines(30))
+            sha = r.commit("add a", "Ann", "ann@x.org", T0)
+            self.assertEqual(len(sha), 64)
+            facts = forensics.analyse(r.path, "s")
+            self.assertEqual(facts["bulk"]["total_added"], 30)
+            self.assertEqual(facts["authors"][0]["added"], 30)
+            self.assertEqual(gitrepo.blame_commits(r.path, "a.py", 1, 3), [sha])
+        finally:
+            r.close()
 
 
 if __name__ == "__main__":
