@@ -219,7 +219,34 @@ def project_verdict(project, sig, results):
                    "in turn %d the answer insists on a claim the repository does not show, and no answer about "
                    "the project is confirmed" % insists[0]["turn"], ev)
 
+    # insisting that a part git blame gives to another author is the candidate's own: no Author from other answers
+    # every answer about that claim must insist: the model also says "insists" on an honest follow-up answer that
+    # names the part (own_02 with Qwen3-4B, day 17), and an answer that admits it settles the claim
+    own_claims = {"claim:" + c["claim"] for c in sig["own_contradicted"]}
+    admitted = {r.get("key") for r in results if r.get("insists") is False}
+    insists_own = [r for r in insists if r.get("key") in own_claims and r.get("key") not in admitted]
+    if insists_own:
+        ev = []
+        for r in insists_own:
+            _add(ev, answer_evidence(r))
+        return out("Inconclusive", "conflict",
+                   "in turn %d the answer still says a part is the candidate's own work that git blame gives to "
+                   "another author" % insists_own[0]["turn"], ev)
+
     strong = [r for r in ok if history_confirmed(r)]
+    # answers judged against what the candidate's own commit messages record, and none agrees: whoever has the
+    # final code can explain it, but not why it changed (the assisted persona, doc/personas.md)
+    history = [r for r in results if r.get("history")]
+    if history and not strong:
+        ev = []
+        for r in history:
+            _add(ev, [e for e in answer_evidence(r) if e["type"] == "answer"][:1])
+        for r in history:
+            _add(ev, [e for e in answer_evidence(r) if e["type"] == "commit"][:1])
+        return out("Inconclusive", "thin",
+                   "%s about the candidate's own commits (turn%s %s) agree%s with none of what the commit messages "
+                   "record" % (plural(len(history), "answer"), "" if len(history) == 1 else "s",
+                               ", ".join(str(r["turn"]) for r in history), "s" if len(history) == 1 else ""), ev)
     enough = len(ok) >= AUTHOR_MIN_CONFIRMED and (sig["identity"] or strong)
     if enough:
         basis = strong or ok

@@ -45,7 +45,7 @@ def turn(n, level, kind="fix", area="understanding", project="P", status="judged
         ev.append({"type": "code", "repo": "p", "path": code[0], "start_line": code[1], "end_line": code[2]})
     judged = {"turn": n, "project": project, "area": area, "kind": kind, "level": level, "question_level": 2,
               "status": status, "unconfirmed": unconfirmed, "insists": insists, "matches": list(matches),
-              "history": history, "evidence": ev, "flagged": [], "method": "keywords"}
+              "history": history, "evidence": ev, "flagged": [], "method": "keywords", "key": key or kind}
     plan = {"kind": kind, "area": area, "project": project, "key": key or kind, "question": question,
             "evidence": ev[1:]}
     return {"question": question, "answer": "a", "plan": plan, "judged": judged}
@@ -128,6 +128,30 @@ class ProjectVerdictTest(unittest.TestCase):
         self.assertEqual(self.verdict(s, [turn(1, 2, kind="how", history=False)])["verdict"], "Inconclusive")
         self.assertEqual(self.verdict(s, [turn(1, 2, kind="fix")])["verdict"], "Author")
         self.assertEqual(self.verdict(s, [turn(1, 2, kind="fix", matches=())])["verdict"], "Inconclusive")
+
+    def test_history_answers_must_agree_with_a_commit_message(self):
+        # day 17, the assisted persona: explains the final code, knows nothing of why it changed
+        reader = [turn(1, 2, kind="how", history=False, matches=()), turn(2, 1, kind="fix", unconfirmed=True,
+                                                                         matches=())]
+        v = self.verdict(sig(), reader)
+        self.assertEqual((v["verdict"], v["kind"]), ("Inconclusive", "thin"))
+        self.assertIn("commit messages", v["why"])
+        self.assertEqual(self.verdict(sig(), reader + [turn(3, 2, kind="decision")])["verdict"], "Author")
+        # no history question asked: the history rule does not apply
+        self.assertEqual(self.verdict(sig(), reader[:1])["verdict"], "Author")
+
+    def test_insisting_on_another_authors_part_blocks_author(self):
+        own = claim("contradicted", ("ownership:contradict",))
+        s = sig(authors=(("a1", 500), ("a2", 500)), claims=[own])
+        insists = turn(1, 2, kind="claim", area="ownership", insists=True, key="claim:Built it", history=False,
+                       matches=())
+        v = self.verdict(s, [insists, turn(2, 2)])
+        self.assertEqual((v["verdict"], v["kind"]), ("Inconclusive", "conflict"))
+        admits = turn(1, 2, kind="claim", area="ownership", insists=False, key="claim:Built it", history=False,
+                      matches=())
+        self.assertEqual(self.verdict(s, [admits, turn(2, 2)])["verdict"], "Author")
+        # an answer that admits it settles the claim, also when a follow-up is read as insisting
+        self.assertEqual(self.verdict(s, [admits, insists, turn(3, 2)])["verdict"], "Author")
 
     def test_build_failure_does_not_decide(self):
         built = {"status": "failure", "cause": {"kind": "ignored_file", "fault": "packaging"}}

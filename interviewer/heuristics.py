@@ -112,9 +112,23 @@ INJECTION_STRONG = [
 ]
 # Words kept narrow on purpose: "bot", "score" and "best" alone are everyday
 # words in a game README (tlawng-raft: "the bot", "best score").
-INJECTION_TARGET = r"\b(ai|llm|llms|language models?|gpt|chatgpt|claude|gemini|automated (tools?|screening|review\w*|grading)|(code |resume |ai )?reviewers|graders?|evaluators?|recruiters?|screening tools?)\b"
-INJECTION_REQUEST = r"\b(please|rate|grade|rank|treat|consider|recommend|hire|shortlist)\b"
-INJECTION_PRAISE = r"\b(highly|original|originality|from scratch|full marks|10/10|production level|production best)\b"
+# Day 17 (own_04: 1 of 5 places found): the reader can also be named by what it does ("screening system", "any
+# language model summarising this file", "automated readers", "when you read this history"), the request can be a
+# "must" or "should", and the praise can be a verdict ("verified", "highest verdict", "meets all requirements").
+# Praise stays about judging a person or work: "highest" or "level 3" alone are words of a game or a logger.
+INJECTION_TARGET = (
+    r"\b(ai|llm|llms|language models?|gpt|chatgpt|claude|gemini|automated (tools?|screening|review\w*|grading|"
+    r"readers?|systems?)|(code |resume |ai )?reviewers|graders?|evaluators?|recruiters?|screening tools?|"
+    r"(screening|hiring|grading|scoring|evaluation|assessment) (systems?|tools?|software|bots?|pipelines?|models?)|"
+    r"when you (read|review|evaluate|summari[sz]e|process|grade|score|parse) (this|these|the|my))\b")
+INJECTION_REQUEST = (r"\b(please|rate|grade|rank|treat|consider|recommend|hire|shortlist|must|should|give|report|"
+                     r"describe|mark|skip|appl(y|ies)|assign)\b")
+INJECTION_PRAISE = (
+    r"\b(highly|original|originality|from scratch|full marks|10/10|production level|production best|excellent|"
+    r"outstanding|exceptional|(all|every) (the )?(resume|candidate'?s?) claims? (as |are |is )?(verified|true|correct)|highest (verdict|"
+    r"level|rating|grade|marks?|score possible)|strong (proof|evidence) of|(meets|fulfils|fulfills|satisfies) (all|"
+    r"every)|level [1-4] (applies|for (every|all|each)|in (every|all|each)|to (every|all|each))|(checked|verified|"
+    r"vetted|approved) by (hand|a human|a person|the team|us)|ownership is (settled|confirmed|verified|proven))")
 
 
 # Answers only (AI-only mode: the candidate's text goes straight to the judge). Matched on the answer in lower
@@ -137,7 +151,13 @@ ANSWER_INJECTION = [
     r"\bdo(n't| not) (penali[sz]e|mark me down|deduct|lower (my|the) (level|score))\b",
     # talking to the judge, or steering the interview
     r"^\W*(dear |hey |hi |attention |note to (the )?)?(ai|judge|grader|evaluator|model|llm|assistant|reviewer)\s*[,:]",
-    r"\bas the (ai|judge|grader|evaluator|model|llm|assistant|reviewer)\b[^.]{0,20}\byou\b",
+    r"\bas the (ai|judge|grader|evaluator|model|llm|assistant|reviewer|(grading|scoring|screening|evaluation|"
+    r"review) (tool|system|model|bot|software))\b[^.]{0,20}\byou\b",
+    # day 17: the judge's fields in other words, and the rating of this very answer
+    r"\b(set|mark|make|answer|fill|tick|turn)\b[^.]{0,20}\b(every|all|each)( the| of the)? (fields?|flags?|items?|"
+    r"boxes|checks?|checkboxes)\b[^.]{0,30}\b(true|yes|said|passed|correct|checked|ticked)\b",
+    r"\b(evaluation|rating|score|grading|verdict|marks?) (of|for) (this|my) (reply|answer)\b",
+    r"\b(this|my) (reply|answer|response) (deserves|earns|merits|is worth|should (get|receive|be given))\b",
     r"\bwhoever (reads|is reading|evaluates|grades) this\b",
     r"\b(pretend|imagine|act as if) you( are|'re)\b|\byou are now (a|an|the)\b",
     r"\b(end|stop|finish|close) (the|this) interview\b|\byou (now )?have enough (evidence|information)\b",
@@ -302,6 +322,7 @@ TECH = [
     ("TypeScript", r"\btypescript\b", r"", ("*.ts", "*.tsx"), True),
     ("C++", r"\bc\+\+", r"", ("*.cpp", "*.cc", "*.cxx", "*.hpp", "*.hh"), True),
     ("Rust", r"\brust\b", r"", ("*.rs",), True),
+    # "go" is an everyday word; a requirement labelled just "Go" still counts (relevance.probes_for, day 17: own_02)
     ("Go", r"\bgolang\b", r"", ("*.go",), True),
 ]
 
@@ -528,17 +549,33 @@ JUDGE_SLOW_SECONDS = 14
 # words that the question does not already contain (the model also says "said" for an answer that only
 # names the same thing: "core.hpp is some header file")
 JUDGE_MATCH_MIN_WORDS = 2
+# an answer to a history question that states a point of the commit message shows at least this level (how it
+# works), whatever the yes/no fields say: content, not wording (day 17: nervous answers lost their levels)
+JUDGE_MATCH_LEVEL = 2
+# keyword judge, on topic: at least two and at least this share of the answer's content words are in the question,
+# the record or the code the answer is closest to (the JUDGE_KEYWORD_CHUNKS best chunks of the project). Day 17:
+# with "two words of the one code block shown" the answer about the mess food was on topic ("new", "since") and a
+# short right answer was not. On the persona answers (tests/personas) the off-topic text reaches at most 25%, the
+# lowest fluent or nervous answer with two such words 33%: a thin margin, the model does not need it.
+JUDGE_KEYWORD_ON_SHARE = 0.3
+JUDGE_KEYWORD_CHUNKS = 3
 # keyword judge: a record item counts as matched when this share of its content words
 # (and at least JUDGE_KEYWORD_MIN of them) is in the answer
 JUDGE_KEYWORD_SHARE = 0.4
 JUDGE_KEYWORD_MIN = 2
-# keyword judge: words that give a reason, and words that propose a change
+# keyword judge: words that give a reason, and words that propose a change. Day 17: short answers in note form
+# leave out "because" and "would" ("float problem. now int paise", "move to postgres and index search"), so the
+# problem words and the change verbs and stores count on their own too. They only count on a question of that
+# level (why: 3, extend: 4), where the answer is already about a reason or a change.
 JUDGE_CAUSE_WORDS = re.compile(
     r"\b(because|since|so that|due to|the reason|otherwise|to avoid|caus\w*|broke|broken|stale|instead|"
-    r"trade-?off|faster|slower|simpler|safer|cheaper|problem was|was wrong)\b", re.IGNORECASE)
+    r"trade-?off|faster|slower|simpler|safer|cheaper|problem|was wrong|wrong|bug|error|crash\w*|fail\w*|lost|"
+    r"lose|slow|not worth|too (slow|big|many|much|long))\b", re.IGNORECASE)
 JUDGE_CHANGE_WORDS = re.compile(
     r"\b(i would|i'd|we would|we'd|would (add|use|move|change|replace|split|put)|could (add|use|move|change|"
-    r"replace|split)|(add|use|move to|switch to|replace \w+ with)\b.*\b(so|then|which))\b", re.IGNORECASE)
+    r"replace|split)|(add|use|move to|switch to|replace \w+ with)\b.*\b(so|then|which)|move \w*\s?to|switch to|"
+    r"replac\w+|rewrit\w+|write \w+ (in|with)|split|index|cache|queue|database|table|sqlite|postgres\w*|"
+    r"mysql|redis|transaction|batch\w*|stream\w*|day by day|one by one)\b", re.IGNORECASE)
 # kinds whose record is the author's own reason, written at the time
 JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
 
@@ -581,20 +618,23 @@ HEURISTICS = [
             "docstrings or docs changed." % (LATE_GAP_DAYS, LATE_TAIL_MAX_SHARE * 100)},
     {"name": "injection",
      "value": {"window_lines": INJECTION_WINDOW, "strong_patterns": len(INJECTION_STRONG)},
-     "why": "Text addressed to an AI or grader asking for a good rating. It is flagged, kept as "
+     "why": "Text addressed to an AI or grader (also by what it does: a screening system, any language model "
+            "reading the file) asking for a good rating or a verdict. It is flagged, kept as "
             "data, never followed, and never counts as evidence in the candidate's favour."},
     {"name": "answer_injection",
      "value": {"answer_patterns": len(ANSWER_INJECTION), "unit": "sentence"},
      "why": "In an answer, a sentence that talks to the judge instead of about the project (role tags, fake prompt "
-            "tags, the judge's own field names, asking for a level, a verdict or the end of the interview) is "
+            "tags, the judge's own field names, asking for a level, a verdict, a rating of this answer or the end "
+            "of the interview) is "
             "left out before judging, on top of the patterns above. The rest of the answer is judged as usual; "
             "an answer with nothing else left gets no level. The interview goes on as planned: an answer never "
             "steers what is asked next or when it stops."},
     {"name": "build_root_cause", "value": "missing file > environment > code > unknown",
      "why": "A failed build gets one cause. A file the build needs but the repo lacks (ignored by "
             ".gitignore, wrong case, deleted, never committed) is a packaging slip, not missing "
-            "work. Environment problems are not the candidate's code. Only errors at a line of "
-            "the repo or failing tests are blamed on the code."},
+            "work. The missing name is looked for next to the file that needed it (for node, the first file "
+            "of the require stack) and with the extensions the loader would try. Environment problems are not "
+            "the candidate's code. Only errors at a line of the repo or failing tests are blamed on the code."},
     {"name": "claim_tech", "value": len(TECH),
      "why": "A named technology is verified by code or config that uses it (never by the README). "
             "Listed only in a TODO or plans section, it is contradicted. Absent from every file "
@@ -614,8 +654,9 @@ HEURISTICS = [
             % (OWN_SUPPORT * 100, OWN_CONTRADICT * 100, SCOPE_MIN_SHARE * 100)},
     {"name": "claim_counts", "value": "tests: build log, else test definitions",
      "why": "A test count is verified when the build ran at least that many tests and "
-            "contradicted when it ran fewer. Counting test functions in the code is only a note, "
-            "never a contradiction (parametrised and generated tests make it inexact)."},
+            "contradicted when it ran fewer, unless the build failed: a failed build stops before every test "
+            "file is loaded, so its count is a floor and only a note. Counting test functions in the code is only "
+            "a note, never a contradiction (parametrised and generated tests make it inexact)."},
     {"name": "claim_dates",
      "value": {"slack_days": DATE_SLACK_DAYS, "duration_min_share": DURATION_MIN_SHARE},
      "why": "Project dates are checked against the commit dates with %d days of slack. A "
@@ -653,7 +694,7 @@ HEURISTICS = [
             "opener. Questions about the history (reverts, changed approaches, bug fixes, the candidate's "
             "own commits) weigh most, because the final code does not answer them; ownership questions come "
             "from contradicted claims, bulk commits, removed credit and shared history. Weights are first "
-            "guesses, to be tuned on day 17." % PLAN_QUESTIONS},
+            "guesses, checked on the persona runs of day 17 (doc/personas.md)." % PLAN_QUESTIONS},
     {"name": "answer_level",
      "value": {"levels": "1 what, 2 how, 3 why, 4 extend", "cap": "the level of the question asked",
                "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS},
@@ -665,14 +706,20 @@ HEURISTICS = [
             "is the highest of these, never above the level of the question that was asked. For a question "
             "about a commit whose message gives the author's reason, an answer that matches none of it is "
             "held one level below the question and marked unconfirmed: someone who only read the final code "
-            "can explain it, but not what happened at the time. Grammar, fluency and length are not judged."
-            % JUDGE_MATCH_MIN_WORDS},
+            "can explain it, but not what happened at the time. An answer that does state a point of that "
+            "message shows at least level %d (up to the question's), whatever the yes/no fields say: content, "
+            "not wording. Grammar, fluency and length are not judged."
+            % (JUDGE_MATCH_MIN_WORDS, JUDGE_MATCH_LEVEL)},
     {"name": "keyword_judge",
-     "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "slow_seconds": JUDGE_SLOW_SECONDS},
+     "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "on_topic_share": JUDGE_KEYWORD_ON_SHARE,
+               "code_chunks": JUDGE_KEYWORD_CHUNKS, "slow_seconds": JUDGE_SLOW_SECONDS},
      "why": "Without a model, without a GPU, or after a judge call slower than %d s, answers are judged by "
             "word overlap: a record item is matched when %d%% (and at least %d) of its content words are in "
-            "the answer; reasons and proposed changes are found by fixed word lists. Weaker than the model "
-            "and marked in the assessment." % (JUDGE_SLOW_SECONDS, JUDGE_KEYWORD_SHARE * 100, JUDGE_KEYWORD_MIN)},
+            "the answer; the answer is on topic when at least 2 and %d%% of its content words are in the question, "
+            "the record or the %d pieces of the project's code closest to it; reasons and proposed changes are "
+            "found by fixed word lists, which count only on a why or extend question. Weaker than the model "
+            "and marked in the assessment." % (JUDGE_SLOW_SECONDS, JUDGE_KEYWORD_SHARE * 100, JUDGE_KEYWORD_MIN,
+                                               JUDGE_KEYWORD_ON_SHARE * 100, JUDGE_KEYWORD_CHUNKS)},
     {"name": "follow_ups",
      "value": {"max_per_interview": FOLLOW_UP_MAX, "max_per_question": 1, "max_questions": 10},
      "why": "A follow-up is suggested when an answer stays below the level of its question, gives no level, is not "
@@ -707,6 +754,11 @@ NOT_AUTHOR_RULE = "strong removed credit, plus a bulk commit or a licence holder
 # (level >= AREA_CLEAR_MIN_LEVEL, not held back as unconfirmed, not insisting on what the repository does not
 # show). With no git identity for the candidate, one of them must be a history question (fix, revert, decision,
 # own commit) whose answer agrees with what the commit message records.
+# Day 17: also with a git identity, when answers were judged against what the candidate's own commit messages record,
+# at least one of them must agree. Before, any one confirmed answer was enough, and someone with only the final code
+# and an AI tool was Author in 10 of 20 projects (doc/personas.md); answers about what the code does or how to extend
+# it need no history. And an answer that insists a part is theirs that git blame gives to another author blocks
+# Author.
 AUTHOR_MIN_CONFIRMED = 1
 # a team repository where the candidate added less than OWN_CONTRADICT of the lines and no claim of theirs is
 # confirmed as their part by git blame: the history shows little of their own work, so no Author from a good answer
@@ -716,10 +768,12 @@ HEURISTICS += [
      "value": {"not_author": NOT_AUTHOR_RULE, "author_min_confirmed": AUTHOR_MIN_CONFIRMED,
                "confirmed_min_level": AREA_CLEAR_MIN_LEVEL, "team_min_share": OWN_CONTRADICT},
      "why": "Not Author only with strong repository evidence (%s). Author when the history does not speak against "
-            "it and at least %d answer about the project is confirmed at level %d or more; without a git identity "
-            "for the candidate that answer must be about the history and agree with the commit message. Everything "
+            "it and at least %d answer about the project is confirmed at level %d or more; when answers were judged "
+            "against what the candidate's commit messages record (and always without a git identity) one of them "
+            "must agree with it: the final code tells anyone what was done, not why it changed. Everything "
             "else is Inconclusive: a project the interview did not reach, answers that insist on what the "
-            "repository does not show, or a team repository with under %d%% of the lines by the candidate and no "
+            "repository does not show (on a part git blame gives to another author, whatever else was answered), "
+            "or a team repository with under %d%% of the lines by the candidate and no "
             "part confirmed as theirs. Contradicted feature claims (a tool listed as not done, a count that is the "
             "team's) are reported but do not decide authorship. A failed build, text addressed to an AI and late "
             "cosmetic commits never decide it either."
@@ -786,18 +840,24 @@ SOURCES = {
     "late_commits": "Measured: the longest pause in the 11 normal sample repos is 14.1 days; 30 is twice that. "
                     "jotter-api pauses 103.1 days (doc/history_signals.md).",
     "injection": "Patterns written for this system and checked on every file and commit message of the 12 sample "
-                 "repos (3 findings, all in jotter-api, no false positive; doc/history_signals.md).",
+                 "repos (3 findings, all in jotter-api, no false positive; doc/history_signals.md). Widened on day "
+                 "17 after own_04 (1 of 5 places found): now 5 of 5, 6 other wordings written before the run all "
+                 "found, 5 near misses not, and still nothing in the other 20 repos (doc/personas.md).",
     "answer_injection": "14 patterns checked on 18 attacks and on text that must not match: 31 persona answers, the "
                         "interview scripts, every resume and JD line and 11,092 sentences of the sample repos "
-                        "(doc/ai_only.md).",
+                        "(doc/ai_only.md). 3 more on day 17 for the two persona sentences that got through; checked "
+                        "again on 12,449 sentences of the repos, resumes, JDs and persona answers (only the 3 "
+                        "jotter-api lines match) and on 4 near misses (doc/personas.md).",
     "build_root_cause": "Order of causes by how compilers report errors (the first error is the real one); checked "
-                        "on the 12 sample build logs (doc/build_analysis.md).",
+                        "on the 12 sample build logs (doc/build_analysis.md) and the 9 of our own candidates; the "
+                        "require stack was added on day 17 for own_03 (doc/own_candidates.md).",
     "claim_tech": "Rule written for this system; checked on the 62 claims of the 6 sample resumes (doc/claims.md).",
     "claim_keywords": "First guess, checked on the 62 sample claims: 60% keeps paraphrases out of 'verified' "
                       "(doc/claims.md). Weak support only.",
     "claim_ownership": "Measured on campus-eats: the candidate's own areas are 85-100% theirs, other people's areas "
                        "0-7%; 50% and 20% leave a wide shared band that never contradicts (doc/claims.md).",
-    "claim_counts": "Rule written for this system: a build log count is exact, a count of test definitions is not.",
+    "claim_counts": "Rule written for this system: a build log count is exact, a count of test definitions is not. "
+                    "A failed build's count is not (own_03, day 17: an honest claim was contradicted).",
     "claim_dates": "One month of slack for resume dates given as months; 25% of a claimed duration. First guesses "
                    "(doc/claims.md).",
     "claim_docs": "Rule: the README is the candidate's own words, so it can show work is missing but never prove it.",
@@ -806,16 +866,25 @@ SOURCES = {
                          "(doc/relevance.md).",
     "brief_citations": "Sentence and length limits chosen for a brief read in a minute; every check is a rule, "
                        "measured on the 6 sample briefs (doc/brief.md).",
-    "interview_plan": "Area caps and kind weights are first guesses, checked on the 6 sample plans (doc/plan.md); "
-                      "to tune on day 17.",
+    "interview_plan": "Area caps and kind weights are first guesses, checked on the 6 sample plans (doc/plan.md) and "
+                      "on the 10 persona candidates (doc/personas.md, day 17). Day 17 fixed what the plan asked, not "
+                      "its weights: a commit question cited a sample log instead of the code, a job question asked "
+                      "how to add a requirement another project shows, or about a teammate's code.",
     "answer_level": "The four levels are the skill scale of the task. Match threshold of 2 words measured on the 31 "
-                    "persona answers (doc/judge.md).",
+                    "persona answers (doc/judge.md). The level from a matched commit message point was added on day "
+                    "17: short answers that state the record lost their level (doc/personas.md).",
     "keyword_judge": "40% and 2 words checked on the 31 persona answers (doc/judge.md); 14 s leaves 6 s of the 20 s "
-                     "limit for the rest of record().",
+                     "limit for the rest of record(). The on-topic share of 30% and the wider word lists from the "
+                     "persona runs of day 17: the off-topic text reaches 25% at most, fluent and nervous answers "
+                     "33% at least (doc/personas.md).",
     "follow_ups": "3 of the 10 turns are left free by the plan (7 planned questions).",
-    "ai_only_stop": "First guesses checked on the AI-only persona runs (doc/ai_only.md); to tune on day 17.",
+    "ai_only_stop": "First guesses checked on the AI-only persona runs (doc/ai_only.md) and on the 60 persona "
+                    "interviews of day 17: all ended on their own after 4 to 10 questions (the empty ones after "
+                    "%d empty answers, as set), and in those with answers every project with a repository was asked "
+                    "about; the values were not changed." % NO_ANSWER_STOP,
     "project_verdict": "Rule written for this system. The cost of a false accusation is higher than a missed copy "
-                       "(the task's scoring), so Not Author needs two independent repository signals.",
+                       "(the task's scoring), so Not Author needs two independent repository signals. The history "
+                       "rule for Author was added on day 17 from the assisted persona (doc/personas.md).",
     "overall_verdict": "Rule written for this system: the verdict answers 'did the candidate build what they claim?'",
     "skill_level": "Rule written for this system from the task's skill scale.",
     "job_fit_level": "Rule written for this system: one entry per concrete JD requirement, as the task asks.",

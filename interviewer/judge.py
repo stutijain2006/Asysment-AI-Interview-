@@ -34,9 +34,10 @@ from . import evidence as evidence_mod
 from . import gitrepo, injection, late
 from .claims import ev_code, ev_commit, terms
 from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_LINES,
-                         JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_SHARE,
-                         JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY,
-                         JUDGE_SLOW_SECONDS, is_generated)
+                         JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS, JUDGE_KEYWORD_MIN,
+                         JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL, JUDGE_MATCH_MIN_WORDS,
+                         JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
+                         is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
@@ -240,11 +241,14 @@ def pick_quote(text, target):
 
 def level_of(flags, q_level, history, matched):
     """(level or None, unconfirmed) from the yes/no fields. See the answer_level heuristic."""
-    if not flags.get("on_topic"):
+    # an answer that states what the author wrote in the commit message at the time is on topic and shows at
+    # least how it works, however short or broken it is (the model said "said" and then "no" to how: doc/personas.md)
+    floor = min(q_level, JUDGE_MATCH_LEVEL) if history and matched else None
+    if not flags.get("on_topic") and floor is None:
         return None, False
     # an answer to a why question that only proposes a change does not show why: flags above the
     # question's level are not counted
-    level = max([LEVEL_OF[f] for f in FLAGS if flags.get(f) and LEVEL_OF[f] <= q_level], default=None)
+    level = max([LEVEL_OF[f] for f in FLAGS if flags.get(f) and LEVEL_OF[f] <= q_level] + [floor or 0]) or None
     if level is None:
         return None, False
     unconfirmed = bool(history) and not matched
@@ -501,8 +505,21 @@ class Judge:
         insists = insists if isinstance(insists, bool) else None
         return flags, [it["id"] for it in items if out.get(it["id"]) == "said"], insists
 
+    def vocabulary(self, repo_name, question, answer):
+        """Content words of the project's code the question and answer are closest to (keyword judge only): the
+        one code block shown to the model is too small to tell a short on-topic answer from an off-topic one."""
+        if self.index is None or not repo_name:
+            return set()
+        found = self.index.search(terms(question + " " + answer), repo=repo_name, k=JUDGE_KEYWORD_CHUNKS)
+        repo = self.repos.get(repo_name)
+        out = set()
+        for _, c in found:
+            lines = (repo.text.get(c["path"]) or []) if repo else []
+            out.update(terms(" ".join(lines[c["start"] - 1:c["end"]])))
+        return out
+
     @staticmethod
-    def ask_keywords(question, items, code, answer):
+    def ask_keywords(question, items, code, answer, vocab=frozenset()):
         said = set(terms(answer))
         matches = []
         for it in items:
@@ -511,8 +528,11 @@ class Judge:
             if t and hit >= JUDGE_KEYWORD_MIN and hit >= JUDGE_KEYWORD_SHARE * len(t):
                 matches.append(it["id"])
         known = set(terms(question)) | {w for it in items for w in terms(it["text"])}
-        code_terms = set(terms(code[1])) if code else set()
-        on = len(said & (known | code_terms)) >= 2
+        code_terms = (set(terms(code[1])) if code else set()) | set(vocab)
+        # on topic: two words of the question, the record or the code nearby, and a share of all its words. Two
+        # everyday words that happen to be in some code ("new", "match") in a long answer are not enough.
+        hits = said & (known | code_terms)
+        on = len(hits) >= 2 and len(hits) >= JUDGE_KEYWORD_ON_SHARE * len(said)
         flags = {"on_topic": on, "what": on,
                  "how": on and len(said & (code_terms | known)) >= 4,
                  "why": on and JUDGE_CAUSE_WORDS.search(answer) is not None,
@@ -528,7 +548,7 @@ class Judge:
         """The judgement of one answer. q: a planned question, or own_question() for the interviewer's own."""
         t0 = time.time()
         res = {"turn": turn, "question": question, "project": q.get("project"), "area": q["area"],
-               "kind": q.get("kind"), "question_level": q["level"], "status": "judged", "level": None,
+               "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
                "flagged": [], "injection": None, "quote": None, "method": None, "record": []}
         kept, flagged, reason = split_answer(answer)
@@ -558,7 +578,9 @@ class Judge:
                 except Exception as exc:     # a bad reply must not stop the interview
                     log("judge: model reply failed on turn %d: %s" % (turn, exc))
             if flags is None:
-                flags, matches, insists = self.ask_keywords(question, items, code, kept)
+                repo_name = q.get("repo") or self.project_repo.get(q.get("project"))
+                flags, matches, insists = self.ask_keywords(question, items, code, kept,
+                                                            self.vocabulary(repo_name, question, kept))
                 method = "keywords"
             res.update(flags=flags, matches=matches, insists=insists, method=method)
             level, unconfirmed = level_of(flags, q["level"], res["history"], matches)

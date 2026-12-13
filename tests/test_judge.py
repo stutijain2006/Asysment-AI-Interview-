@@ -93,6 +93,24 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(judge.level_of(flags(why=True), 3, True, ["R1"]), (3, False))
         self.assertEqual(judge.level_of(flags(what=True), 2, True, []), (1, True))
         self.assertEqual(judge.level_of(flags(on_topic=False, what=True), 2, False, []), (None, False))
+        # day 17: stating a point of the commit message shows at least how, in any words
+        self.assertEqual(judge.level_of(flags(on_topic=False), 2, True, ["R1"]), (2, False))
+        self.assertEqual(judge.level_of(flags(what=True), 3, True, ["R1"]), (2, False))
+        self.assertEqual(judge.level_of(flags(what=True), 2, False, ["R1"]), (1, False))
+
+    def test_keyword_on_topic(self):
+        q = "In logtally, commit 653b730 \"parse access log lines\": what was the hardest part?"
+        code = ("parser.py lines 1-6", "# not split(): the time has a space and the request is in quotes\n"
+                "LINE = re.compile(r'(?P<ip>\\S+) .. (?P<time>[^]]+) \"(?P<request>[^\"]*)\"')\n"
+                "def parse(line):\n    m = LINE.match(line)  # named groups\n    return m.groupdict() if m else None", [])
+        off = "The food in our mess is better since the new contractor came, and we won the cricket match."
+        self.assertFalse(judge.Judge.ask_keywords(q, [], code, off)[0]["on_topic"])
+        short = "regex. split broke, time has space, request in quotes. named groups for ip, time, request."
+        self.assertTrue(judge.Judge.ask_keywords(q, [], code, short)[0]["on_topic"])
+        # words of the code nearby count, not only the one block shown
+        far = "the request quotes moved the columns, so a regex with named groups"
+        self.assertTrue(judge.Judge.ask_keywords("What was hard?", [], None, far, {"request", "quot", "column",
+                                                                                  "regex", "name", "group"})[0]["on_topic"])
 
 
 class JudgeTest(unittest.TestCase):
