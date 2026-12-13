@@ -23,6 +23,7 @@ it was tested and what the measurements were. Every threshold named here is also
 | [personas.md](personas.md) | persona answers, bias swap, and the fixes of day 17 (days 16-17) |
 | [latency.md](latency.md) | time and memory on CPU and T4; what day 18 changed (day 18) |
 | [scout.md](scout.md) | the bonus: vague JD check and candidate search on GitHub (day 19) |
+| [final_checks.md](final_checks.md) | a clean clone, the Docker build and full runs through the image (day 20) |
 
 `docs/` (with an s) is the starter kit's protocol and format reference, not ours.
 

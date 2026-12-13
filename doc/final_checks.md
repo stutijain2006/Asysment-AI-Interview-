@@ -1,0 +1,47 @@
+# Final checks (day 20)
+
+Everything below was run on commit `a5fb7ac`, from a fresh clone of the repository (not the working
+folder), on 2026-12-13.
+
+## What a clone contains
+
+- 283 tracked files. No model files, wheels, run outputs or secrets; the only PDFs are the candidates'
+  resumes. Neither the problem statement nor the working plan is in any commit (`git log --all`).
+- Unit tests in the clone: 264, all pass (1 skipped: the model test, which needs
+  `INTERVIEWER_MODEL_TESTS=1`). Own candidates 40 of 40, rank eval 14 of 14.
+
+## Docker
+
+`docker build -t submission .` in the clone: done in 16 minutes, most of it writing the 12.8 GB
+image. The llama-cpp-python CUDA build stage came from the cache, because `requirements.txt` has not
+changed since it was built. The image holds the model (checked by sha256 at build time), the pinned
+packages, `interviewer/` and `main.py`, and nothing else (`.dockerignore`): no tests, no scout, no
+candidates.
+
+Runs through the image with the harness (`--docker-image submission`, so `--network none`):
+
+| runs | result |
+| --- | --- |
+| 6 sample candidates, copilot mode, demo script | 6 valid |
+| 6 sample candidates, AI-only, genuine and injected scripts | 12 valid, all ended on their own |
+| 6 sample candidates, AI-only, one job description (`ranking/`) | 6 valid |
+| 6 own candidates, copilot mode | 6 valid |
+| `rank` over the 6 one-job runs, twice | identical rankings: 03, 01, 06, 04, 02, 05 |
+
+0 time limit violations in 30 interviews; `start` at most 1.1 s, `rank` 0.001 s inside the system.
+
+**What these runs do not show.** The dev server has no GPU, so the container ran without
+`--gpus`: llama.cpp could not load (`libcuda.so.1` missing), and the brief fell back to its templates
+and the judge to keywords, as designed. That fallback is what was tested here. The model in the
+container on a T4 was not run: Colab and Kaggle cannot run Docker. The same code, model, llama-cpp-
+python version and settings were run natively on a Colab T4 on day 18 (doc/latency.md: 30 harness
+runs valid, `start` 5.5 to 13 s, `record` at most 2.1 s, 3.9 GB of VRAM). The image's CUDA 12.4
+runtime needs an NVIDIA driver of the 525 series or newer on the host.
+
+## Ranking on the same job
+
+03 and 01 first (Author, highest job fit), 05 last (Not Author of SprintBoard), as on day 14. One
+change since then (doc/ranking.md): 04 now stands above 02. The ranking rules did not change
+(`ranker.py` is as on day 14). 04's job fit went from 1.70 to 1.90 because its interview now gives
+Programming level 2; the plan and the judge changed on days 15 to 17. 02 is still at 1.80. The model
+was not used in these runs, so the levels are the keyword judge's.
