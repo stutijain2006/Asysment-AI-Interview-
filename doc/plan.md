@@ -112,3 +112,21 @@ Redis claim, 05's removed credit and bulk commit, 06's missing core.hpp. 04's in
 - "how" questions rarely make the plan: fix questions are worth more for level 2 and the
   understanding cap is 2. They stay in the bank for follow-ups.
 - Weights are first guesses, to be tuned on day 17 with the extra candidates.
+
+## Day 17
+
+Three faults the persona runs showed; the weights were not changed.
+
+- **A data file cited for a commit question.** The own commit question of logtally said "changed
+  sample/access.log, logtally/parser.py" and showed the judge nine lines of the sample log instead of
+  the parser: the log added more lines. Files with code now come before data files. The fluent answer
+  about the parser had no level before and now has level 2.
+- **Asking how to add what another project shows.** own_02 was asked "Labslot does not use Go, how
+  would you add it?" while his other project is all Go. A requirement any other project shows is no
+  longer asked as missing.
+- **Job questions about a teammate's code.** After that fix the job question moved to "Labslot has
+  createServer in server.js", which a teammate wrote. In a team repository a "shown" job question
+  now needs code the candidate wrote (git blame, at least half of the cited lines), as the how
+  question already did.
+- A build that fails on a file with the wrong letter case now says so ("the code asks for ./Slug, but
+  the repository has lib/slug.js") instead of "./Slug is not in the repository".

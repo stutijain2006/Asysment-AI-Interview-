@@ -48,12 +48,22 @@ Everything else is a rule:
   that matches none of it: the level is held one below the question. A code reader can explain
   the final code, not what happened at the time. This is not an accusation; the report decides
   what it means.
+- **Matched history** (day 17): an answer that states a point of the commit message (a `said` item that
+  passes the match guard) shows at least level 2, up to the question's level, also when the model
+  said no to what/how/why or to on_topic. Short and broken answers that said the right thing lost
+  their level before (doc/personas.md).
 - **Insists** is reported (assessment, notes: the turn stays unclear, "worth a follow-up") and never
-  changes the level.
+  changes the level. The report uses it (doc/report.md).
 - **No level**: empty answer, only injected text, off topic, or on topic without what/how/why.
 - **Quote**: the answer sentence sharing most words with the matched items (or the question),
   so it is always an exact copy; the validator checks it anyway.
 - **Assessment**: written from the result in fixed words.
+
+Keyword fallback, day 17: on topic needs 2 words and 30% of the answer's content words in the question,
+the record or the 3 pieces of the project's code closest to it (before: 2 words of the one code block,
+which let the mess-food text through and kept short right answers out). The reason and change word
+lists also take note-form answers ("float problem", "move to postgres"); they count only on a why or
+extend question.
 
 Without a GPU (this dev server) the judge uses a keyword fallback by default: a CPU call takes
 longer than the 20 s limit. `INTERVIEWER_JUDGE=llm` forces the model. On the GPU, a call slower

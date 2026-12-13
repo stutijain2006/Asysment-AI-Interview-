@@ -23,12 +23,20 @@ turns about the project. The first rule that applies wins:
 4. **Not asked about**: Inconclusive.
 5. **Insists without confirmation**: an answer insists on a claim the repository does not show and
    no answer about the project is confirmed: Inconclusive.
-6. **Author**: at least 1 confirmed answer about the project (level 2 or more, not held back as
+6. **Insists on another author's part** (day 17): an answer insists on an ownership claim that git
+   blame gives to someone else ("built the complete backend"), and no answer about that claim admits
+   it: Inconclusive, whatever else was answered. (The model also said "insists" on an honest
+   follow-up of own_02 that named the part; the earlier answer that admitted it settles it.)
+7. **History not matched** (day 17): answers were judged against what the candidate's own commit
+   messages record (fix, revert, decision, own commit with a message body) and none agrees:
+   Inconclusive. Someone with the final code and an AI tool explains the code well, but not why it
+   changed (the assisted persona, doc/personas.md).
+8. **Author**: at least 1 confirmed answer about the project (level 2 or more, not held back as
    unconfirmed, not insisting). Answers to claim and credit questions do not count: a good one
    shows whether the resume holds, not who wrote the code. Without a git identity for the
    candidate, the confirming answer must be about the history (fix, revert, decision, own commit)
    and match the commit message.
-7. Otherwise Inconclusive ("N answers about it, none confirmed at level 2").
+9. Otherwise Inconclusive ("N answers about it, none confirmed at level 2").
 
 Never deciding on their own: contradicted feature claims (a tool listed as not done, a count that
 is the team's), a failed build, text addressed to an AI, late cosmetic commits. They are in the
