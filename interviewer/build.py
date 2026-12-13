@@ -135,7 +135,8 @@ def scan(text):
     Each item: {line, quote, ...}. line is the 0-based line in the log.
     """
     found = {"missing": [], "environment": [], "code": []}
-    for i, raw in enumerate((text or "").splitlines()):
+    lines = (text or "").splitlines()
+    for i, raw in enumerate(lines):
         line = raw.rstrip()
         if not line.strip():
             continue
@@ -143,6 +144,8 @@ def scan(text):
             m = pat.search(line)
             if m and _group(m, "name"):
                 src, at = _group(m, "src"), _group(m, "line")
+                if kind == "node" and not src:
+                    src = _require_stack(lines, i)
                 found["missing"].append({"line": i, "quote": _quote(line), "how": kind,
                                          "name": _group(m, "name"), "src": src,
                                          "src_line": int(at) if at else None})
@@ -160,6 +163,20 @@ def scan(text):
                                       "src_line": int(at) if at else None})
                 break
     return found
+
+
+# node (CommonJS): "Require stack:" then "- /app/lib/toc.js", the file whose require() failed
+REQUIRE_STACK = re.compile(r"Require stack:")
+STACK_LINE = re.compile(r"^\W*-\s+(\S+)\s*$")
+
+
+def _require_stack(lines, i):
+    """The first file of the require stack printed after line i, or None."""
+    for j in range(i + 1, min(i + 4, len(lines))):
+        if REQUIRE_STACK.search(lines[j]):
+            m = STACK_LINE.match(lines[j + 1]) if j + 1 < len(lines) else None
+            return m.group(1) if m else None
+    return None
 
 
 # ---- mapping log paths to repo paths ----

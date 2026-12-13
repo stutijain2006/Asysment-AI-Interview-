@@ -482,6 +482,12 @@ def check_tests(clause, repo, built):
             extra = ", %d failed" % failed if failed else ""
             if total >= claimed:
                 out.append(finding("tests", "support", "the build ran %d tests%s" % (total, extra), ev))
+            elif (built or {}).get("failed_stage"):
+                # a failed build stops before every test file is loaded (own_03: one file could not require a
+                # module), so its count is a floor, not the number of tests
+                n, first = static_test_count(repo)
+                out.append(finding("tests", "info", "the build ran %d tests before it failed; the code defines %d, "
+                                   "the resume says %d" % (total, n, claimed), ev))
             else:
                 out.append(finding("tests", "contradict", "the build ran %d tests, not %d%s"
                                    % (total, claimed, extra), ev))

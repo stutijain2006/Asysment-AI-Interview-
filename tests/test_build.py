@@ -141,6 +141,18 @@ class RootCauseTest(unittest.TestCase):
         self.assertEqual((f["cause"]["kind"], f["cause"]["fault"], f["cause"]["at"]),
                          ("wrong_case", "packaging", "src/Utils.h"))
 
+    def test_node_require_with_other_case(self):
+        # own_03: require("./Slug") in lib/toc.js for lib/slug.js works on a Mac; the require stack names the file
+        r = self.repo
+        r.write("lib/slug.js", "module.exports = s => s\n")
+        r.write("lib/toc.js", "const slug = require('./Slug')\n")
+        r.commit("initial commit", *ASHA, T0)
+        log = ("# Error: Cannot find module './Slug'\n# Require stack:\n# - /app/lib/toc.js\n"
+               "# - /app/test/toc.test.js\n")
+        f = self.analyse(log, build_exit=1)
+        self.assertEqual((f["cause"]["kind"], f["cause"]["fault"], f["cause"]["at"]),
+                         ("wrong_case", "packaging", "lib/slug.js"))
+
     def test_deleted_file(self):
         r = self.repo
         r.write("app/helpers.py", "X = 1\n")

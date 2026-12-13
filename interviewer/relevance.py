@@ -33,7 +33,8 @@ def probes_for(req):
     primary, secondary = [], []
 
     def place(name, pattern, probes):
-        if label and re.search(pattern, label, re.IGNORECASE):
+        # a label that is just the name counts even when the word alone is too common to search for ("Go")
+        if label and (re.search(pattern, label, re.IGNORECASE) or label.strip().lower() == name.lower()):
             primary.append((name, probes))
         elif re.search(pattern, req["text"], re.IGNORECASE):
             (secondary if label else primary).append((name, probes))

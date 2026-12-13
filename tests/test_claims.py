@@ -142,6 +142,13 @@ class NumbersTest(Case):
         self.assertStatus(c, "contradicted")
         self.assertIn({"type": "build", "repo": "r", "quote": "# tests 30"}, c["evidence"])
 
+    def test_count_from_a_failed_build_never_contradicts(self):
+        # own_03: a test file that could not load is not counted, so a failed build's count is a floor
+        self.repo.write("app.py", APP)
+        self.repo.commit("notes api", *ASHA, T0)
+        built = dict(self.BUILT, failed_stage="build")
+        self.assertNotEqual(self.check("Wrote 45 unit tests", built)["status"], "contradicted")
+
     def test_static_count_never_contradicts(self):
         self.repo.write("tests/test_app.py", "import unittest\n" + "".join(
             "    def test_%d(self):\n        pass\n" % i for i in range(3)))
