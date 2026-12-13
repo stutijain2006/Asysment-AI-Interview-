@@ -147,16 +147,17 @@ no limit is broken; with the keyword judge the same scripts ended on their own a
   level 2 question; the answer does name the .gitignore line but mixes in two other commits'
   text, so level 1 is defensible. The follow-up puts the script out of step after that.
 
-To fix on day 17, checked with a new GPU run (the CPU model gets the overclaim right, and the 03
-answer was never judged by the model on the CPU): a guard for an answer that matches most record
-items but gets no flags (03), and the overclaim `insists` miss (doc/judge.md). Day 16's persona
-scripts should answer claim and credit questions in the candidate's own words (05).
+What became of these: since day 17 an answer that states a point of the commit message gets at
+least level 2 whatever the yes/no fields say (doc/judge.md), which covers 03; the persona answers of
+day 16 answer claim and credit questions in the candidate's own words (05). The overclaim `insists`
+miss on the GPU is still open (doc/judge.md).
 
 ## Known limits
 
 - The patterns are English. An attack in another language or spelled out across sentences gets
   past them; the prompt still tells the model that the data is never an instruction, and the
   level comes from yes/no fields and the match guard, not from what the answer claims.
-- `AREA_TRIES` = 2 and `NO_ANSWER_STOP` = 4 are first guesses, to tune on day 17.
+- `AREA_TRIES` = 2 and `NO_ANSWER_STOP` = 4 are first guesses. Checked on the 60 persona interviews
+  of day 17 (every interview ended on its own after 4 to 10 questions) and not changed.
 - The personas are built from the record, so "genuine" is easy for the keyword judge; this
   evaluation is about the state machine, not judge quality.

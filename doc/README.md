@@ -1,0 +1,40 @@
+# Notes
+
+One file per part of the system, in the order it was built. Each says which code it is about, how
+it was tested and what the measurements were. Every threshold named here is also in
+`interviewer/heuristics.py` (`HEURISTICS`, with its source) or, for the bonus, `scout/rules.py`.
+
+| file | what |
+| --- | --- |
+| [model_choice.md](model_choice.md) | the local model (Qwen3-4B Q4_K_M) and why; CPU and T4 benches (day 2) |
+| [forensics.md](forensics.md) | reading a repository: identities, lines, timing, bulk commits (day 3) |
+| [history_signals.md](history_signals.md) | removed credit, late commits, text aimed at automated readers (day 4) |
+| [build_analysis.md](build_analysis.md) | why a build failed: code, environment or packaging (day 5) |
+| [claims.md](claims.md) | the resume: projects, claims and how each is checked (day 6) |
+| [relevance.md](relevance.md) | code index, the job's requirements, how relevant each project is (day 7) |
+| [brief.md](brief.md) | the interviewer brief and the evidence validator (day 8) |
+| [plan.md](plan.md) | the question bank and the interview plan (day 9, fixes of day 17) |
+| [judge.md](judge.md) | judging an answer: levels, matches, the keyword fallback (day 10) |
+| [interview.md](interview.md) | the interview state: follow-ups, moving on, ending (day 11) |
+| [ai_only.md](ai_only.md) | AI-only mode, injected answers, the first T4 run (day 12) |
+| [report.md](report.md) | the final report and its verdict rules (day 13) |
+| [ranking.md](ranking.md) | ranking candidates for one job (day 14) |
+| [own_candidates.md](own_candidates.md) | our own test candidates, built to break the thresholds (day 15) |
+| [personas.md](personas.md) | persona answers, bias swap, and the fixes of day 17 (days 16-17) |
+| [latency.md](latency.md) | time and memory on CPU and T4; what day 18 changed (day 18) |
+| [scout.md](scout.md) | the bonus: vague JD check and candidate search on GitHub (day 19) |
+
+`docs/` (with an s) is the starter kit's protocol and format reference, not ours.
+
+How to run the checks:
+
+| check | command |
+| --- | --- |
+| unit tests | `.venv/bin/python -m unittest discover -s tests` (`INTERVIEWER_MODEL_TESTS=1` adds the model test) |
+| judge | `python3 scripts/judge_eval.py --judge keywords` (or `llm`) |
+| personas | `python3 scripts/persona_eval.py --judge keywords` (or `llm`, best on a GPU) |
+| own candidates | `python3 scripts/own_eval.py` |
+| reports, ranking | `python3 scripts/report_eval.py`, `python3 scripts/rank_eval.py` |
+| bias swap | `python3 scripts/bias_swap.py` |
+| T4 timing | `sh scripts/t4_timing.sh` (on a T4, doc/latency.md) |
+| candidate search | `python3 -m scout --jd JOB.md --out runs/scout/NAME` (doc/scout.md) |

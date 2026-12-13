@@ -112,7 +112,8 @@ timing result; the T4 run has to repeat it (judge calls there took at most 5.7 s
 ## Known limits
 
 - The keyword judge gave level 1 to "(no more answers: the interview should have ended)" on a "how
-  would you add it" question (04, turn 10). Worth 0.1 points here; to fix on day 17.
+  would you add it" question (04, turn 10). Worth 0.1 points here. Since day 17 the interview of 04
+  ends after 6 questions, so the script never gets there; the case was not checked on its own.
 - Contradicted claims also count when nothing else is known: with 03 silent, 03 (0.00) stands above
   04 (0.10 - 0.40 = -0.30), both Inconclusive.
 

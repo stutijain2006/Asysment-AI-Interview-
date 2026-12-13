@@ -111,8 +111,8 @@ to the earlier day8-05 run.
 | 05 | 90 s | 3 | 11 / 0 | |
 | 06 | 139 s | 3 | 11 / 0 | |
 
-CPU only (16 threads, ~25-75 s per call). On the T4 a call measured ~13 s on day 2, so start
-should take well under a minute; to be measured on day 12.
+CPU only (16 threads, ~25-75 s per call). On the T4, `start` took 17 to 33 s on day 12 and 5.5 to
+13 s after the sampling change of day 18 (doc/latency.md).
 
 Earlier runs dropped, among others: "..., indicating shared authorship" (guessing word), "...
 accurately reflected in the repository" (guessing), "It is structured into 17 files ..., test

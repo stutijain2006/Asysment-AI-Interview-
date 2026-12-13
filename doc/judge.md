@@ -104,9 +104,9 @@ record.
   04-claim overclaim ("I added Redis in front of the list and search endpoints.") gets
   `insists: false` on the GPU in all 3 runs (true on the CPU). The GPU's sums differ slightly from
   the CPU's, enough to flip this one. It errs towards the candidate (no follow-up, no false
-  accusation); to fix on day 17. Details in doc/ai_only.md, "T4 timing". Day 18 (lazy grammar,
-  doc/latency.md): 1.2 s mean, 3.3-3.9 s max, the same results byte for byte, the same 22 / 23; the
-  04-claim check is still open.
+  accusation). Details in doc/ai_only.md, "T4 timing". Day 18 (lazy grammar, doc/latency.md): 1.2 s
+  mean, 3.3-3.9 s max, the same results byte for byte, the same 22 / 23. **Still open**: no prompt
+  change was made for it, because any change would have to be checked again on both CPU and GPU.
   Estimate before the run, from the real prompts of the 29 model calls (tokenized with the model's
   vocabulary, fake replies of the schema's shape): prompt 600 tokens mean, 807 max; reply 47 tokens mean, 68 max.
   With the day 2 T4 numbers (1036 prompt tok/s, ~62 ms per schema-constrained output token) that is
