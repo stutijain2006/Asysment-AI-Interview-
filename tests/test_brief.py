@@ -128,6 +128,23 @@ class SentenceCheckTest(unittest.TestCase):
         self.assertEqual(brief.redactor({"name": "Ram Lal"})("Ram uses 2 GB of RAM"), "the candidate uses 2 GB of RAM")
         self.assertEqual(brief.redactor({"name": ""})("no change"), "no change")
 
+    def test_redactor_short_and_other_names(self):
+        redact = brief.redactor({"name": "Li Ng"})
+        self.assertEqual(redact("Made by Li Ng. Li wrote it, Lisa did not."),
+                         "Made by the candidate. the candidate wrote it, Lisa did not.")
+        # "An" is also a word: it goes only as part of the full name
+        redact = brief.redactor({"name": "An Tran"})
+        self.assertEqual(redact("An app by An Tran, An error"), "An app by the candidate, An error")
+        redact = brief.redactor({"name": "Zo\u00eb O'Connor"})
+        self.assertEqual(redact("by Zo\u00eb O'Connor"), "by the candidate")
+
+    def test_name_cutter(self):
+        cut = brief.name_cutter({"name": "Li Ng", "emails": ["ling@x.example"], "profiles": ["x.example/ling88"],
+                                 "projects": []})
+        self.assertEqual(cut('"author": "Li Ng", "url": "x.example/ling88/app"').split(),
+                         '"author": " ", "url": "x.example/ /app"'.split())
+        self.assertEqual(brief.name_cutter(None)("a line"), "a line")
+
 
 class WriterTest(unittest.TestCase):
 

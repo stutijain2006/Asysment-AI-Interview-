@@ -229,9 +229,10 @@ def chunks_of(repo_name, path, lines, syms, skip):
 
 
 class Index:
-    """BM25 over the chunks of one or more repos (claims.Repo objects)."""
+    """BM25 over the chunks of one or more repos (claims.Repo objects). cut: takes the candidate's name out of a
+    line before its words are counted (brief.name_cutter)."""
 
-    def __init__(self, repos):
+    def __init__(self, repos, cut=lambda line: line):
         self.symbols = {}          # (repo, path) -> symbols
         self.chunks = []
         for repo in repos:
@@ -242,7 +243,7 @@ class Index:
                 syms = symbols(path, lines)
                 self.symbols[(repo.name, path)] = syms
                 skip = {i for (p, i) in repo.masked | repo.todo if p == path}
-                self.chunks.extend(chunks_of(repo.name, path, lines, syms, skip))
+                self.chunks.extend(chunks_of(repo.name, path, [cut(line) for line in lines], syms, skip))
         n = len(self.chunks)
         self.avg = sum(c["length"] for c in self.chunks) / n if n else 0.0
         df = Counter()

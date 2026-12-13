@@ -92,15 +92,15 @@ class Interviewer:
                     self.repos[repo["name"]] = claims.Repo(repo["path"], repo["name"], facts)
                 except Exception as exc:
                     log("reading %s failed: %s" % (repo["name"], exc))
+        projects = self._resume_projects(resume, repos)
         t0 = time.time()
         try:
-            self.index = codeindex.Index([self.repos[n] for n in sorted(self.repos)])
+            self.index = codeindex.Index([self.repos[n] for n in sorted(self.repos)],
+                                         brief.name_cutter(self.resume))
             log("code index: %d chunks in %.2f s" % (len(self.index.chunks), time.time() - t0))
         except Exception as exc:
             log("code index failed: %s" % exc)
         job_text = self._read_job(job_description)
-
-        projects = self._resume_projects(resume, repos)
         self.checker = evidence.Checker(paths, self.resume_text, job_text, build_texts)
         brief_projects = []
         for project in projects:

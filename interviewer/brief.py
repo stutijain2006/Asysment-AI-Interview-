@@ -26,7 +26,7 @@ import sys
 import time
 
 from . import evidence as evidence_mod
-from . import injection
+from . import injection, resume
 from .heuristics import (BRIEF_BANNED, BRIEF_GUESS, BRIEF_LLM_BUDGET, BRIEF_MAX_EVIDENCE,
                          BRIEF_OVERVIEW_SENTENCES, BRIEF_SENTENCE_CHARS, BRIEF_SUMMARY_FACTS,
                          BRIEF_SUMMARY_SENTENCES)
@@ -61,16 +61,44 @@ def log(message):
 
 # ---- the candidate is never named to the LLM ----
 
-def redactor(parsed_resume):
-    """A function that replaces the candidate's name, emails and links in a text."""
+# two-letter words that can start a sentence or name a thing; as part of a name they go only with the full name
+SHORT_WORDS = frozenset("ai am an as at be by c do db go he hi ho id if in io is it js me my no of ok on or os ox py "
+                        "so to ui up us we".split())
+
+
+def name_patterns(parsed_resume):
+    """(full name, any part of it) as patterns, None where there is nothing to match."""
     name = (parsed_resume or {}).get("name") or ""
-    words = re.findall(r"[^\W\d_]{3,}", name)
+    # every part of the name; a two-letter part only when it is not an English word (Li and Ng, not An or Do)
+    words = [w for w in re.findall(r"[^\W\d_]{2,}", name) if len(w) > 2 or w.lower() not in SHORT_WORDS]
     # the full name in any case; a single name word only as written (Ram, not RAM)
     full = re.compile(r"\b%s\b" % r"\s+".join(map(re.escape, name.split())), re.IGNORECASE) \
-        if len(words) >= 2 else None
+        if len(name.split()) >= 2 else None
     single = [w[:1].upper() + w[1:].lower() for w in words]
     one = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, sorted(set(single + words), key=lambda w: (-len(w), w))))) \
         if words else None
+    return full, one
+
+
+def name_cutter(parsed_resume):
+    """A function that cuts the candidate's name, emails and user names out of a line of code, so that the length of
+    a name does not change which code the search finds."""
+    patterns = [rx for rx in name_patterns(parsed_resume) if rx is not None]
+    keys = resume.identity_keys(parsed_resume, parsed_resume["projects"])[0] if parsed_resume else None
+    if keys:
+        patterns.insert(0, re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(
+            map(re.escape, sorted(keys, key=lambda k: (-len(k), k)))), re.IGNORECASE))
+
+    def cut(text):
+        for rx in patterns:
+            text = rx.sub(" ", text)
+        return text
+    return cut
+
+
+def redactor(parsed_resume):
+    """A function that replaces the candidate's name, emails and links in a text."""
+    full, one = name_patterns(parsed_resume)
 
     def redact(text):
         text = URL.sub("[link]", EMAIL.sub("[email]", text))
