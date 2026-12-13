@@ -542,7 +542,8 @@ JUDGE_QUOTE_CHARS = 200        # the answer quote in the evidence
 JUDGE_SHORT_BODY = 80          # a commit message body shorter than this: the diff is shown instead
 # output tokens for one judge call; the reply is ids and yes/no fields, about 60 tokens.
 # On the T4 a schema-constrained token cost about 62 ms with llama-cpp-python's own grammar sampling
-# (doc/model_choice.md), so 120 was 7.5 s at most; the lazy grammar of day 18 takes most of that away (doc/latency.md).
+# (doc/model_choice.md), so 120 was 7.5 s at most; with the lazy grammar of day 18 it is about 20 ms, under 3 s
+# (doc/latency.md).
 JUDGE_MAX_TOKENS = 120
 # a judge call slower than this switches the rest of the interview to the keyword judge,
 # so no later record() can miss the 20 s limit

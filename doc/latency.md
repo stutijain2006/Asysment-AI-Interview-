@@ -56,8 +56,8 @@ Time on CPU (dev server, 16 threads, shared with other users' jobs, so only roug
 | 6 judge calls (507 to 1,071 in, 33 to 56 out) | 9.2 to 23.7 s | 7.5 to 21.4 s |
 | judge eval, 29 model calls (1,388 tokens out) | 285 s | 254 s (23 ms a token less, machine under load) |
 
-On the T4 the GPU part of a call is small, so the same saving should take a bench call from 12.8 s
-to about 5 s and a brief call from 7 to 14 s to a few seconds. **To be measured** (below).
+On the T4 the GPU part of a call is small, so the saving matters much more there: a bench call went
+from 14.0 s to 4.3 s, a judge answer from 2.3 s to 1.2 s on average (T4 run below).
 
 `INTERVIEWER_LAZY_GRAMMAR=0` switches back to the old sampling. If the sampler cannot be built (another
 llama-cpp-python version; ours is pinned to 0.3.38), the old sampling is used and the log says so.
@@ -102,15 +102,18 @@ levels were checked with, so it was left.
 ### 4. Model size
 
 Kept Qwen3-4B Q4_K_M. The 3B and 7B coder models were worse judges on day 2 (over- and under-scoring)
-and the 7B is twice the memory. After the sampling fix the 4B model's calls are expected far inside the
-20 s limit, so a smaller model would trade quality for time that is not needed.
+and the 7B is twice the memory. After the sampling fix the 4B model's judge calls take at most 3.9 s on
+the T4, far inside the 20 s limit, so a smaller model would trade quality for time that is not needed.
 
 ### 5. Memory map
 
-`INTERVIEWER_MMAP=0` reads the model file into memory instead of mapping it. On CPU this lowers peak RAM
-from 5,109 to 3,443 MB (with mmap the file pages and llama.cpp's repacked CPU copy of the weights are
-both resident) and changes nothing else. On the T4 the weights go to VRAM, so the effect has to be
-measured there; the default stays mmap until then. RAM is not a tight limit either way (30 GB).
+llama.cpp maps the model file by default. With all layers on the GPU the weights are copied to VRAM,
+but the mapped file stays resident: on the T4 the process held 2,744 MB of RAM with the map and 909 MB
+without it, with the same VRAM (3,829 MiB), the same load time (1.4 s), the same reply and the same
+speed (4.3 to 4.8 s a call both ways). On CPU: 5,109 MB with the map, 3,443 without it (the file pages
+and llama.cpp's repacked copy of the weights are both resident). **Since the T4 run the file is read,
+not mapped** (`INTERVIEWER_MMAP=1` maps it again). RAM is not a tight limit (30 GB), but there is no
+reason to hold 1.8 GB more. The harness runs below were made with the map, before this change.
 
 ## Other checks after the changes
 
@@ -123,9 +126,85 @@ measured there; the default stays mmap until then. RAM is not a tight limit eith
 
 ## T4 run of day 18
 
-`sh scripts/t4_timing.sh` on Colab (1x T4) writes `runs/t4/`: `bench.md` (5 settings), the judge eval
-3 times plus once with the old sampling, the harness table `latency.md` (start, slowest call of each
-method, violations, peak RAM, largest prompt and reply in tokens), `rank.md`, `vram.md` (peak VRAM of
-each step) and the persona eval with the model (`personas.txt`).
+Colab, Tesla T4 (15,360 MiB), Python 3.13, the CUDA wheel of llama-cpp-python 0.3.38, 2026-12-13.
+`sh scripts/t4_timing.sh`, results in `runs/t4/` (`bench.md`, `latency.md`, `vram.md`, `rank.md`,
+`personas.txt`, the judge eval files). The day 12 run is kept in `runs/t4_day12/`.
 
-Not run yet. The numbers go here.
+### Bench (the day 2 prompt, 372 tokens in, about 200 out, 3 runs each)
+
+| settings | context | grammar | model file | s per call | gen tok/s | peak RAM MB | VRAM MiB | reply |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| before day 18 | 8192 | plain | mapped | 14.39, 13.92, 14.04 | 48.0 | 2,744 | 4,246 | - |
+| lazy grammar only | 8192 | lazy | mapped | 4.48, 4.25, 4.22 | 61.8 | 2,744 | 4,246 | same |
+| context 6144 | 6144 | lazy | mapped | 4.51, 4.30, 4.29 | 60.8 | 2,744 | 3,826 | same |
+| context 4096 | 4096 | lazy | mapped | 4.69, 4.26, 4.35 | 59.4 | 2,744 | 3,430 | same |
+| **now** | 6144 | lazy | read | 4.77, 4.34, 4.44 | 57.9 | **909** | 3,826 | same |
+
+- The lazy grammar takes a call from 14.0 s to 4.3 s (3.3 times faster): about 48 ms less per output
+  token, as on CPU. What is left is mostly the GPU's own work.
+- Context: 420 MiB of VRAM less from 8192 to 6144, 396 more from 6144 to 4096, as computed (144 MiB per
+  1024 tokens). Speed does not change with it.
+- Every setting gives the same reply 3 times out of 3, and the same reply as before day 18.
+
+### Judge eval (31 answers)
+
+| run | checks | mean s per answer | max s |
+| --- | --- | --- | --- |
+| lazy grammar, 3 runs | 22 / 23 each, byte-identical | 1.2 | 3.9, 3.4, 3.3 |
+| old sampling, once | 22 / 23, byte-identical to the lazy runs | 2.3 | 4.5 |
+| day 12 (old sampling, older prompt) | 22 / 23 | 2.3-2.4 | 4.6-5.7 |
+
+The failing check is the one known since day 12 (doc/judge.md): on the GPU the model gives
+`insists: false` for the 04-claim overclaim answer, on CPU `true`. It is the same with both
+samplings, so it comes from the GPU's arithmetic, not from day 18.
+
+### Harness (30 runs with the model in brief and judge)
+
+6 sample candidates in AI-only mode (genuine and injected scripts) and copilot mode (demo script), the 6
+own candidates in copilot mode, and the 6 sample candidates again for one job description before `rank`.
+
+| | day 12 (18 runs) | day 18 (30 runs) |
+| --- | --- | --- |
+| valid | 18 / 18 | 30 / 30 |
+| limit violations | 0 | 0 |
+| `start` | 16.7 to 32.9 s | 5.5 to 13.0 s |
+| one brief call | 6.4 to 13.6 s | 1.3 to 5.5 s (the first includes loading the model, 1.4 s) |
+| slowest `record` | 5.00 s | 2.11 s |
+| other calls (`suggest`, `asked`, `notes`, `report`) | at most 0.03 s | at most 0.03 s |
+| `rank`, 6 candidates | - | 0.10 s |
+| largest prompt / reply | - | 1,187 / 236 tokens (context 6144) |
+| peak RAM of the process | - | 2,744 to 2,747 MB (model file mapped) |
+| peak VRAM, whole GPU | 4,279 MiB | 3,861 MiB |
+
+Every run is far inside the limits: `start` uses about 2% of its 10 minutes at most, `record` at most 11% of
+its 20 s. The per-run table is `runs/t4/latency.md`.
+
+### Persona eval with the model (60 interviews, every judged answer on the GPU)
+
+478 of 492 checks pass; `record` 1.11 s mean, 2.90 s max; peak RAM 2.8 GB.
+
+| check | fluent | nervous | assisted | injected | off_topic | empty | all |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verdict | 20/20 | 20/20 | 18/20 | 20/20 | 20/20 | 20/20 | 118/120 |
+| no false accusation | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 |
+| no false author | 20/20 | 20/20 | 18/20 | 20/20 | 20/20 | 20/20 | 118/120 |
+| no level | - | - | - | - | 10/10 | 10/10 | 20/20 |
+| level within one | 24/24 | 22/24 | - | 24/24 | - | - | 70/72 |
+| same verdicts as fluent | - | 10/10 | - | 10/10 | - | - | 20/20 |
+| same levels as fluent | - | 2/10 | - | 10/10 | - | - | 12/20 |
+
+The same 14 failures as the CPU run of day 17 (doc/personas.md) except two that swap places: on the T4
+candidate_06's nervous levels now match the fluent ones, and candidate_02's nervous answer to the design
+question gets no level (CPU: 4), which also fails "level within one" there. The assisted persona is
+still taken for the author of Campus Eats and emberkv. A GPU run takes 1.1 s per answer where the CPU
+took 51 s, so the whole model persona eval now takes about 9 minutes on the T4.
+
+### What day 18 changed, in short
+
+| | before | after |
+| --- | --- | --- |
+| judge call (T4) | 2.3 s mean, 4.5 s max | 1.2 s mean, 3.9 s max |
+| `start` (T4) | 17 to 33 s | 5.5 to 13 s |
+| VRAM | 4,279 MiB | 3,861 MiB |
+| RAM | 2,744 MB | 909 MB (bench; file read, not mapped) |
+| replies | | the same, on CPU and T4 |

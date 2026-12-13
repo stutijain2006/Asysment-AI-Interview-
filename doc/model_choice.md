@@ -63,4 +63,5 @@ prompts will be longer). To do when the judge is built (day 10) and in the effic
 - re-run this benchmark after each change
 
 Day 18: the cheaper sampling path is built (`llm.LazyGrammar`): the same replies, about 48 ms less per
-output token on CPU. Context 8192 -> 6144. See `doc/latency.md`.
+output token. On the T4 the bench call went from 14.0 s to 4.3 s. Context 8192 -> 6144, model file read
+instead of mapped (909 MB of RAM instead of 2,744). See `doc/latency.md`.
