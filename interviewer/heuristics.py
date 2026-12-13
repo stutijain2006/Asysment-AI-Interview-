@@ -536,11 +536,13 @@ DECISION_SUBJECT = re.compile(
 JUDGE_MAX_RECORD = 6
 JUDGE_ITEM_CHARS = 240
 JUDGE_CODE_LINES = 40          # code or diff lines shown with the answer
+JUDGE_CODE_CHARS = 200         # and each line cut to this (minified code), so 40 lines stay near 2,500 tokens
 JUDGE_ANSWER_CHARS = 2000      # an answer is judged on its first 2000 characters (about 400 words)
 JUDGE_QUOTE_CHARS = 200        # the answer quote in the evidence
 JUDGE_SHORT_BODY = 80          # a commit message body shorter than this: the diff is shown instead
 # output tokens for one judge call; the reply is ids and yes/no fields, about 60 tokens.
-# On the T4 a schema-constrained token costs about 62 ms (doc/model_choice.md), so 120 is 7.5 s at most.
+# On the T4 a schema-constrained token cost about 62 ms with llama-cpp-python's own grammar sampling
+# (doc/model_choice.md), so 120 was 7.5 s at most; the lazy grammar of day 18 takes most of that away (doc/latency.md).
 JUDGE_MAX_TOKENS = 120
 # a judge call slower than this switches the rest of the interview to the keyword judge,
 # so no later record() can miss the 20 s limit
@@ -828,6 +830,20 @@ HEURISTICS += [
             % (RANK_CLAIM_COST, RANK_CLAIM_COST_MAX)},
 ]
 
+HEURISTICS += [
+    {"name": "model_limits",
+     "value": {"judge_record_items": JUDGE_MAX_RECORD, "judge_item_chars": JUDGE_ITEM_CHARS,
+               "judge_code_lines": JUDGE_CODE_LINES, "judge_code_line_chars": JUDGE_CODE_CHARS,
+               "judge_answer_chars": JUDGE_ANSWER_CHARS, "judge_output_tokens": JUDGE_MAX_TOKENS,
+               "brief_facts": BRIEF_SUMMARY_FACTS, "brief_budget_seconds": BRIEF_LLM_BUDGET},
+     "why": "What one model call may hold, so that every prompt fits the model's context of 6144 tokens "
+            "(interviewer/llm.py) and every judge call ends well inside the 20 s limit: at most %d record items of "
+            "%d characters, %d code lines of %d characters and the first %d characters of the answer; at most %d "
+            "output tokens. The brief gives the summary call its %d most important facts and starts no model call "
+            "after %d s of start()." % (JUDGE_MAX_RECORD, JUDGE_ITEM_CHARS, JUDGE_CODE_LINES, JUDGE_CODE_CHARS,
+                                        JUDGE_ANSWER_CHARS, JUDGE_MAX_TOKENS, BRIEF_SUMMARY_FACTS, BRIEF_LLM_BUDGET)},
+]
+
 SOURCES = {
     "generated_files": "Common names of lock, minified, vendored and build output files; counting them would credit "
                        "whoever ran npm install with writing them.",
@@ -893,6 +909,11 @@ SOURCES = {
     "rank_job_fit": "First guesses from the skill scale; other values were tried on the sample reports "
                     "(doc/ranking.md).",
     "rank_claims": "First guess; other values were tried on the sample reports (doc/ranking.md).",
+    "model_limits": "Measured on day 18 (doc/latency.md): the 296 prompts of 30 persona interviews (10 candidates, "
+                    "3 personas) are 458 to 1,142 tokens for the judge and 264 to 578 for the brief; replies of the "
+                    "judge are 33 to 56 tokens. No code line of the 21 sample and own repos is longer than 153 "
+                    "characters; the 200-character cut is for minified files. Record, answer and output caps are "
+                    "from day 10 (doc/judge.md).",
 }
 for _h in HEURISTICS:
     _h["source"] = SOURCES[_h["name"]]

@@ -32,11 +32,12 @@ import time
 
 from . import evidence as evidence_mod
 from . import gitrepo, injection, late
+from . import llm as llm_mod
 from .claims import ev_code, ev_commit, terms
-from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_LINES,
-                         JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS, JUDGE_KEYWORD_MIN,
-                         JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL, JUDGE_MATCH_MIN_WORDS,
-                         JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
+from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_CHARS,
+                         JUDGE_CODE_LINES, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS,
+                         JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
+                         JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
                          is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
@@ -100,6 +101,11 @@ def clip(text, most):
     if " " in cut[most // 2:]:
         cut = cut[:cut.rfind(" ")]
     return cut.rstrip(" ,.;:") + "..."
+
+
+def clip_line(line):
+    """One code line for the prompt: a minified or generated line would fill the context alone."""
+    return line if len(line) <= JUDGE_CODE_CHARS else line[:JUDGE_CODE_CHARS] + " ..."
 
 
 def sentences(text):
@@ -355,7 +361,7 @@ class Judge:
                 out.append(line)
         if not out:
             return None
-        return "\n".join(out[:JUDGE_CODE_LINES])
+        return "\n".join(clip_line(x) for x in out[:JUDGE_CODE_LINES])
 
     def code_block(self, repo_name, path, a, b, query):
         """(label, text, evidence) for cited lines: short ranges widened to their function, long ones cut
@@ -387,7 +393,7 @@ class Judge:
             b = min(b, a + JUDGE_CODE_LINES - 1)
         shown = []
         for i in range(a, b + 1):
-            shown.append("[left out: flagged text]" if (path, i) in repo.masked else lines[i - 1])
+            shown.append("[left out: flagged text]" if (path, i) in repo.masked else clip_line(lines[i - 1]))
         return "%s lines %d-%d" % (path, a, b), self.redact("\n".join(shown)), [ev_code(repo_name, path, a, b)]
 
     def material(self, q, question, answer):
@@ -612,9 +618,9 @@ class Judge:
         res["assessment"] = assessment(res, q, items, method)
         res["seconds"] = round(time.time() - t0, 2)
         self.calls.append((turn, method, res["seconds"]))
-        log("judge turn %d: %s, level %s, matches %s (dropped %s), insists %s, %.1f s" % (
+        log("judge turn %d: %s, level %s, matches %s (dropped %s), insists %s, %.1f s%s" % (
             turn, method or res["status"], res["level"], res["matches"], res["dropped"], res["insists"],
-            res["seconds"]))
+            res["seconds"], ", tokens %s" % llm_mod.tokens(self.llm) if method == "llm" else ""))
         if method == "llm" and self.slow is not None and res["seconds"] > self.slow:
             log("judge: %.1f s is too slow for the 20 s limit, keyword judge from now on" % res["seconds"])
             self.use_llm = False

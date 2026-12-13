@@ -27,6 +27,7 @@ import time
 
 from . import evidence as evidence_mod
 from . import injection, resume
+from .llm import tokens
 from .heuristics import (BRIEF_BANNED, BRIEF_GUESS, BRIEF_LLM_BUDGET, BRIEF_MAX_EVIDENCE,
                          BRIEF_OVERVIEW_SENTENCES, BRIEF_SENTENCE_CHARS, BRIEF_SUMMARY_FACTS,
                          BRIEF_SUMMARY_SENTENCES)
@@ -247,7 +248,8 @@ class Writer:
             kept.append(text)
             cited += [ids.index(r) for r in refs if r in texts and ids.index(r) not in cited]
         self.calls.append((what, round(time.time() - t0, 2), len(kept), dropped))
-        log("brief writer: %s in %.1f s, %d kept, %d dropped" % (what, time.time() - t0, len(kept), dropped))
+        log("brief writer: %s in %.1f s, %d kept, %d dropped, tokens %s" % (
+            what, time.time() - t0, len(kept), dropped, tokens(self.llm)))
         return (kept, cited) if kept else None
 
     def overview(self, name, facts):

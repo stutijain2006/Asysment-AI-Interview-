@@ -161,7 +161,7 @@ class Interviewer:
                                  projects=self.projects)
         self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects})
         self.brief_calls = list(writer.calls)
-        log("start: %.1f s, LLM calls: %s" % (time.time() - started, writer.calls or "none"))
+        log("start: %.1f s, LLM calls: %s, %s" % (time.time() - started, writer.calls or "none", llm.peak_ram()))
         return reply
 
     def _plan(self, brief_projects, by_name):
@@ -391,7 +391,7 @@ class Interviewer:
             item["evidence"] = self.checker.clean(item["evidence"], "report level") if self.checker else []
             if item["level"] is not None and not any(e["type"] != "job_description" for e in item["evidence"]):
                 item["level"] = None
-        log("report: %s in %.2f s" % (out["verdict"], time.time() - t0))
+        log("report: %s in %.2f s, %s" % (out["verdict"], time.time() - t0, llm.peak_ram()))
         return out
 
     def _report_context(self):
