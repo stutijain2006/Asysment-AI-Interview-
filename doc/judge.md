@@ -111,8 +111,8 @@ record.
   `insists: false` on the GPU in all 3 runs (true on the CPU). The GPU's sums differ slightly from
   the CPU's, enough to flip this one. It errs towards the candidate (no follow-up, no false
   accusation). Details in doc/ai_only.md, "T4 timing". Day 18 (lazy grammar, doc/latency.md): 1.2 s
-  mean, 3.3-3.9 s max, the same results byte for byte, the same 22 / 23. **Still open**: no prompt
-  change was made for it, because any change would have to be checked again on both CPU and GPU.
+  mean, 3.3-3.9 s max, the same results byte for byte, the same 22 / 23. After day 20 the answer's own
+  words decide it (below, "After day 20"); the prompt is unchanged.
   Estimate before the run, from the real prompts of the 29 model calls (tokenized with the model's
   vocabulary, fake replies of the schema's shape): prompt 600 tokens mean, 807 max; reply 47 tokens mean, 68 max.
   With the day 2 T4 numbers (1036 prompt tok/s, ~62 ms per schema-constrained output token) that is
@@ -128,10 +128,93 @@ empty one `empty`; both stay unclear in the notes.
 
 ### Known limits
 
-- The keyword judge is clearly weaker (18 / 23) and cannot tell insisting from admitting. It is
-  only the fallback; the assessment says when it was used.
+- The keyword judge is clearly weaker (18 / 23; 21 / 23 after day 20, when it got `insists` from the
+  answer's words). It is only the fallback; the assessment says when it was used.
 - Reader answers mostly get no level rather than a lower one: the model says no to "how" and "why"
   for answers that only name the part ("the parser had a bug"). That is the content rule, but it
   makes "unconfirmed" rare with the model; the report rules (day 13) treat no level as thin
   evidence, never as proof.
 - 31 answers on 10 cases is small. The new candidates on day 15 add more cases.
+
+## After day 20: insists from the answer's words, and a second opinion for short answers
+
+Two of the open issues after day 20: the GPU judge missed `insists` on the 04-claim overclaim (issue 2), and
+short, broken answers got lower levels than fluent ones with the same content (issue 3). Both changes are rules
+after the model; the prompt is the same, so the model's replies are the same and could be replayed.
+
+### Insists (issue 2)
+
+The miss was not one answer. Over the 53 claim and credit answers of the T4 persona run (runs/t4_issue1) the
+model's `insists` was right 34 times. It said "does not insist" to every assisted answer that describes the
+claimed work as done ("The Redis layer stores the results of list and search requests ...", "I developed the full
+system ...") and to "The router is in lib/router.js ..., all of that is my own code", and "insists" to "It is in
+src/bookings.js, by Keerthana".
+
+Now the answer's words decide when they are clear (`stance()` in interviewer/judge.py, the phrases in
+`INSISTS_ADMITS` and `INSISTS_OWN` in heuristics.py); when they are not, the model's answer stands, and the
+keyword judge, which had none, gets one.
+
+- Admits a claim: "sorry", "wrong", "not done", "only planned", "we were four", "teammate", the name of another
+  author git blame gives in the record ("Imtiaz"), or a negation right before a word of the claim ("not wallet";
+  not when the claim itself says no to it: "with no external libraries").
+- Insists on a claim: "myself", "from scratch", "all mine", "I built it ...", or the claim restated with 3 of its
+  words and no negation or "but".
+- Credit: "started from", "following the chapters", "comes from the tutorial" admit (denials like "nothing is
+  from the book" are cut first); "my own work", "independently", "I wrote every file" insist.
+- Admitting wins over insisting. A wrong "admits" only spares the candidate a follow-up; a wrong "insists" can keep
+  a project from Author (doc/report.md, rules 5 and 6), never make it Not Author.
+
+How it was checked: answers I wrote and labelled insists / admits, kept in `tests/insists_cases.json` (155, with
+the claim and the record the judge sees); `tests/test_judge.py` checks that the words are never wrong on them.
+
+| answers | decided by the words | right | left to the model |
+| --- | --- | --- | --- |
+| the 58 claim and credit answers of tests/personas and judge_cases (the phrases were written from these) | 48 | 48 | 10 |
+| 37 more, written after the first phrases, then used to add generic ones | 37 | 37 | 0 |
+| 30 more, written before looking at what the phrases catch | 18 before the fix, 21 after | 17 of 18 before ("I planned it for a while and then built every part" read as admitting), 21 after | 9 |
+| 30 more, written after the phrases were frozen | 18 | **18** | 12 |
+
+On the persona answers where the T4 reply is known, words then model: 50 right, 5 wrong (model 34 / 53).
+
+Results: judge eval replayed from the T4 run (`judge_eval.py --replay runs/t4_issue1/judge-run1.json`) 23 of
+23 (was 22); with the model on the CPU 23 of 23 (as before); keyword judge 21 of 23 (was 19: the overclaim and
+denial now insist). The 2 keyword failures are the old ones (01-what off topic, 06-missing reader).
+
+### Second opinion for short answers (issue 3)
+
+On the T4 run, 10 of the 20 nervous interviews had other levels than the fluent ones; in most of the differing
+answers the model said "on topic" and then no to what, how and why ("all in memory, one process. order service
+synchronized, so all wait on one lock. i would use database, lock only one order." got no level, the fluent
+answer with the same content level 4). Now, when the model calls an answer on topic and the yes/no fields give no
+level, the keyword judge's flags fill the gap (`second_opinion` in the result; the assessment says so). It must find
+the answer on topic too, and "how" needs 4 words of the code or the record that the question does not have
+(`JUDGE_SECOND_HOW_WORDS`): with the keyword judge's usual 4 words of any kind, the reader's "core.hpp is some core
+header file with common code" got level 2 from the question's own words, the same as the author.
+
+Variants tried on the replay of the T4 persona run (60 interviews):
+
+| variant | no false author | same levels nervous / fluent | level within one | judge eval (replay) |
+| --- | --- | --- | --- | --- |
+| none (model only) | 120 / 120 | 12 / 20 | 73 / 75 | 23 / 23 |
+| model or keywords, every answer | **118 / 120** (logtally, wordtrail) | 18 / 20 | 75 / 75 | 22 / 23 |
+| keywords only in the gap, "how" from any 4 words | 120 / 120 | 17 / 20 | 75 / 75 | 22 / 23 (06-missing reader) |
+| keywords only in the gap, "how" beyond the question (kept) | 120 / 120 | **17 / 20** | **75 / 75** | **23 / 23** |
+
+Filling every answer brings back the keyword judge's false authors; filling only the gap does not. In the gap, 17
+assisted answers also got a level (13 level 1, 4 level 2), none changed a verdict: Author needs an agreeing
+history-only answer where the project has one, and these are not. The 3 nervous interviews still differing have
+a level from the model that is off by one or more (candidate_05 extend: the fluent answer got 1, the nervous 4).
+
+### Replay
+
+`persona_eval.py --replay` now finds a turn that moved (a follow-up more or fewer before it) by its question and
+answer, not only by its position: the model's reply depends only on the prompt. Before, the replay of the
+insists change counted a false author for logtally that came from a keyword-judged turn that had only moved. The
+new turns (follow-ups the changes add) are still judged by keywords and listed: 28 answers in the final replay of
+the 60 interviews, so the next T4 run has to confirm them. `judge_eval.py --replay` does the same for the judge eval.
+
+### Limits
+
+- The phrases are English and were written by the same person as the persona answers. Answers in other words are
+  left to the model, which is where the noise was.
+- Not run on the GPU yet: the replay uses the model's saved replies, the new follow-ups were judged by keywords.

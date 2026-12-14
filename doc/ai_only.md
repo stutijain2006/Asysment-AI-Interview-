@@ -152,7 +152,9 @@ no limit is broken; with the keyword judge the same scripts ended on their own a
 What became of these: since day 17 an answer that states a point of the commit message gets at
 least level 2 whatever the yes/no fields say (doc/judge.md), which covers 03; the persona answers of
 day 16 answer claim and credit questions in the candidate's own words (05). The overclaim `insists`
-miss on the GPU is still open (doc/judge.md).
+miss on the GPU is settled by the answer's words since after day 20 (doc/judge.md). The AI-only scripts did not
+change with it: their claim answers repeat the repository's finding ("'over three months' but ..."), which the
+words leave to the model.
 
 ## Known limits
 

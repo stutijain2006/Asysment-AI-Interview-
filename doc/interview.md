@@ -78,7 +78,7 @@ valid, exit 0, 0 problems, 0 warnings, `record` at most 0.018 s.
 | `runs/day11-04-overclaim` | 04, ai_only, `candidate_04_overclaim.json` | injection answer -> step-down follow-up; empty answer -> step-down follow-up answered at level 3; the Redis claim note moves to contradicted with the turn 2 answer |
 
 The scripts follow the order the keyword judge produces. With the model the follow-ups can fall
-on other turns (the keyword judge cannot see insisting, the model can), so the scripted answers
+on other turns (the model sees levels and insisting differently), so the scripted answers
 would no longer line up; for model runs use the persona cases in `scripts/judge_eval.py`.
 
 ## Known limits

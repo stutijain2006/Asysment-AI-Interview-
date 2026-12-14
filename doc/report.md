@@ -128,8 +128,9 @@ thin (silent, injection-only, reader, the demo script, projects the interview di
 - Not checked with the model judge yet (no GPU here). The T4 run showed the model is
   stricter than the keyword judge (doc/ai_only.md, "T4 timing"), so more projects will be
   Inconclusive with real answers; the next GPU run (day 17/18) should include the reports.
-- The insists rule depends on the judge's `insists` field, which the GPU missed once
-  (04-claim overclaim, doc/judge.md). A missed insist can only make a verdict more favourable.
+- The insists rules depend on the judge's `insists` field. The model's was noisy on the T4 (34 of 53 persona
+  answers right); since after day 20 clear words in the answer decide it (doc/judge.md). Answers in other words
+  still get the model's. A missed insist can only make a verdict more favourable.
 - Skill level is the single best answer. One lucky answer sets the level; a median or a count of
   answers at the level would be steadier, but with 1-3 answers per area there is little to count.
 - The genuine persona answers claim questions with the record text itself, so the keyword judge

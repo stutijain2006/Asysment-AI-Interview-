@@ -298,3 +298,38 @@ First run with correct test code: 174 of 200 checks (four identities). Now **250
 - The swap covers what the resume and git say. Answers are the same text in both runs; real answers differ in
   language, which is what the nervous persona is for.
 - The prompts are equal apart from commit ids, but the model itself was not run on swapped candidates.
+
+## After day 20: insists from the answer's words, levels of short answers (issues 2 and 3)
+
+The rules are in doc/judge.md, "After day 20". Here are the persona results.
+
+Replay of the T4 run with the issue 1 code (`runs/t4_issue1/personas.json`) on the new code, 60 interviews (the
+T4 run itself in brackets):
+
+| check | fluent | nervous | assisted | injected | off_topic | empty | all |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verdict | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 (120) |
+| no false accusation | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 (120) |
+| no false author | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 (120) |
+| no level | - | - | - | - | 10/10 | 10/10 | 20/20 (20) |
+| level within one | 25/25 | 25/25 | - | 25/25 | - | - | 75/75 (73) |
+| same verdicts as fluent | - | 10/10 | - | 10/10 | - | - | 20/20 (20) |
+| same levels as fluent | - | 7/10 | - | 10/10 | - | - | 17/20 (12) |
+
+492 of 495 checks (485). 28 answers were not in the saved run (new follow-ups) and were judged by keywords, so the
+next T4 run has to confirm these numbers.
+
+- Verdicts: none changed. Campus Eats of the assisted persona is Inconclusive for another reason now: the answer
+  still says a part is theirs that git blame gives to another author (before: no agreeing history-only answer).
+  Elsewhere only turn numbers moved: fewer step-down follow-ups once short answers keep their level.
+- The 3 nervous interviews with other levels (candidate_05, own_01, own_03) have a level from the model in both
+  answers, off by one or more; the second opinion only fills an empty one.
+- Keyword judge, 60 interviews: 488 of 495 (486 before). No false author 118/120 (117): Labslot is fixed, because
+  the assisted answer "I developed the full system ..." now insists on "sole developer". Still Author for the
+  assisted persona with the keyword judge: logtally and wordtrail (the reason is above). No false accusation
+  120/120.
+
+Everything else is unchanged: unit tests 282 (7 new, one of them over `tests/insists_cases.json`), own candidates 40 of 40,
+report eval 30 of 30, rank eval 14 of 14 (the same order), bias swap 250 of 250, AI-only eval 24 of 24 for both job
+descriptions, and the harness scripts written from it are byte-identical. 30 harness runs (`INTERVIEWER_NO_LLM=1`:
+12 AI-only, 6 for one job, 12 copilot demo) and the ranking: all valid.

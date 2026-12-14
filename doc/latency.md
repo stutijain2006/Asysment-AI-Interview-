@@ -156,7 +156,8 @@ Colab, Tesla T4 (15,360 MiB), Python 3.13, the CUDA wheel of llama-cpp-python 0.
 
 The failing check is the one known since day 12 (doc/judge.md): on the GPU the model gives
 `insists: false` for the 04-claim overclaim answer, on CPU `true`. It is the same with both
-samplings, so it comes from the GPU's arithmetic, not from day 18.
+samplings, so it comes from the GPU's arithmetic, not from day 18. After day 20 the answer's words decide
+`insists` when they are clear (doc/judge.md).
 
 ### Harness (30 runs with the model in brief and judge)
 
