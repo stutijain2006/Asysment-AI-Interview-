@@ -49,3 +49,19 @@ was not used in these runs, so the levels are the keyword judge's.
 After these checks (doc/personas.md, "After day 20") 02 and 04 swapped back: both have 1.50 points, and 02
 now wins the tie on skill levels (sum 8 to 7), because its new question about its own Campus Eats commit gives
 ownership level 2. The runs above were not repeated through the Docker image for that change.
+
+## After the post-day-20 fixes (issues 1-4)
+
+Run again on commit `23e9f1d` (the issue 4 code), from a fresh clone, on 2026-12-14.
+
+- 285 tracked files; neither the problem statement nor the working plan in any commit. Unit tests 286, all pass
+  (1 skipped, the model test); own candidates 40 of 40, rank eval 14 of 14.
+- `docker build -t submission .`: 4 s. Only the `interviewer/` and `main.py` layers were new; `requirements.txt` and
+  the model are unchanged, so everything else came from the cache. Image 12.8 GB as before.
+- Through the image (`--docker-image submission`, no GPU, so the keyword judge and the template brief, as on day 20):
+  the same 30 runs (6 copilot, 12 AI-only, 6 for one job, 6 own candidates): all without problems, the 12 AI-only
+  ones ended on their own; `start` at most 1.3 s, `record` 0.02 s. `rank` twice: identical, the same order as on
+  day 20 (03, 01, 06, 04, 02, 05). candidate_02 now has 4 contradicted claims (the order lifecycle, issue 4), -0.40
+  instead of -0.30; it stays fifth.
+- With the model: the T4 runs of each fix (`runs/t4_issue1`, `runs/t4_issues23`, `runs/t4_issue4`: persona eval and
+  judge eval, natively on Colab, doc/personas.md). The full `t4_timing.sh` was last run on day 18.

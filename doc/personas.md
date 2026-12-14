@@ -369,3 +369,13 @@ Inconclusive for assisted. The plan's two claim questions are now the complete b
 the wallet). Unit tests 286 (4 new), own candidates 40 of 40,
 report 30 of 30, rank 14 of 14, bias swap 250 of 250, AI-only eval 24 of 24 for both job descriptions; 30 harness runs
 and the ranking (`INTERVIEWER_NO_LLM=1`): no problems. The 15 new answers need a T4 run to be judged by the model.
+
+**T4 run with the issue 4 code** (Colab, Tesla T4, 2026-12-14, `runs/t4_issue4/`: the persona eval with the model and
+the judge eval once): judge eval 23 of 23 (1.0 s mean, 3.2 s max per answer); persona eval 492 of 495, the same table
+as the replay, no false author 120/120, no false accusation 120/120, same levels as fluent 17/20 (the 3 nervous
+interviews named above). Verdicts are the same as the replay in all 60 interviews; levels in 58 (own_03 fluent and
+injected: the last answer, to a follow-up that starts from "cli.js", got 3 from the model where the replay's keywords
+gave 4). The model agreed with the words on the order lifecycle answers: fluent, nervous and injected admit, assisted
+insists in both answers; candidate_02's verdicts are as in the replay. 9 of 108 follow-ups start from a name the
+answer used (fluent 4, injected 4, assisted 1). Persona eval 1.06 s mean, 2.91 s max per judged answer.
+

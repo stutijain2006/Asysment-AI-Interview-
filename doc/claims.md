@@ -137,6 +137,8 @@ cancelled") shares 2.
   3 have no commit subject with 3 of their words.
 - Two tests in `tests/test_claims.py` (`SharedTest`): the other author's commit message contradicts; the candidate's own
   message with as many words keeps it shared.
+- T4 run with the model (doc/personas.md, issue 4): the honest answers to the lifecycle question take it back, the
+  assisted one insists; no verdict changed, no false accusation.
 - Limit: commit subjects are short and the rule needs 3 shared words. A team that writes "wip" or "update" in its
   messages leaves the band as before (shared, a note, never an accusation).
 

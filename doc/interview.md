@@ -118,6 +118,7 @@ the brief's sentences are. The name is from the answer and checked against the r
 Results (keyword judge): 4 of 92 follow-ups in the persona eval start from a name (9 of 108 in the replay of the T4
 run); the persona answers rarely name code (how often real answers do was not measured). All scores unchanged: persona eval 488 of 495 (keywords),
 492 of 495 (replay), unit tests (286, 2 new for this), own candidates, AI-only eval, report, rank, bias swap as before; the 30 harness runs
-and the ranking: no problems.
+and the ranking: no problems. T4 run (Colab, 2026-12-14, `runs/t4_issue4/`): the same 9 of 108 follow-ups start from
+a name, persona eval 492 of 495, judge eval 23 of 23 (doc/personas.md).
 
 Limit: only a name, not a phrase: an answer that says "the lock on the order service" in words gets the template.
