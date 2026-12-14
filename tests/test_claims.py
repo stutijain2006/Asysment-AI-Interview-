@@ -244,6 +244,43 @@ class TeamTest(Case):
             PARSED = saved
 
 
+class SharedTest(Case):
+    """Ben wrote the order statuses, Asha's notifications name every one of them (campus-eats' order lifecycle)."""
+
+    CLAIM = "Designed the order lifecycle (placed, paid, preparing, ready, collected)"
+
+    def setUp(self):
+        super().setUp()
+        r = self.repo
+        r.write("status.py", "class OrderStatus:\n    PLACED = 'placed'\n    PAID = 'paid'\n"
+                             "    PREPARING = 'preparing'\n    READY = 'ready'\n    COLLECTED = 'collected'\n")
+        self.flow = r.commit("order status flow: preparing, ready, collected", *BEN, T0)
+        r.write("orders.py", "def advance(order):\n    if order.status == 'paid':\n        order.status = 'preparing'\n"
+                             "    elif order.status == 'preparing':\n        order.status = 'ready'\n"
+                             "    elif order.status == 'ready':\n        order.status = 'collected'\n")
+        r.commit("orders only move forward", *BEN, T0 + 600)
+
+    def notify(self, subject):
+        # a third of the matching lines: shared, so the commit messages decide
+        self.repo.write("notify.py", "MESSAGES = {\n    'placed': 'your order is placed',\n    'paid': 'your order is paid',\n"
+                                     "    'preparing': 'the kitchen is preparing it',\n"
+                                     "    'ready': 'your order is ready',\n    'collected': 'enjoy your meal',\n}\n")
+        self.repo.commit(subject, *ASHA, T0 + DAY)
+
+    def test_the_commit_that_describes_it_is_someone_elses(self):
+        self.notify("notify the student when an order is placed or ready")
+        c = self.check(self.CLAIM)
+        self.assertStatus(c, "contradicted")
+        self.assertIn("the commit that describes it is by Ben Iyer", c["note"])
+        self.assertIn({"type": "commit", "repo": "r", "commit": self.flow}, c["evidence"])
+
+    def test_own_commit_describes_it_as_well(self):
+        self.notify("order lifecycle: placed, paid and ready messages")
+        c = self.check(self.CLAIM)
+        self.assertNotEqual(c["status"], "contradicted", c)
+        self.assertIn("shared work", c["note"])
+
+
 class CreditTest(Case):
 
     def test_removed_credit(self):

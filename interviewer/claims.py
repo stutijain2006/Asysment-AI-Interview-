@@ -29,7 +29,7 @@ from . import gitrepo, late, resume
 from .heuristics import (
     COVERAGE, COVERAGE_MEASURED, COVERAGE_TOOL, DATE_SLACK_DAYS, DURATION, DURATION_MIN_SHARE,
     FIX_WORDS, KEYWORD_MIN_SHARE, KEYWORD_MIN_TERMS, NEGATION, NEGATION_WINDOW, NO_DEPENDENCIES,
-    ORIGIN_WORDS, OWN_CONTRADICT, OWN_SUPPORT, SCOPE_MIN_SHARE, SCOPE_WORDS, TECH, TEST_COUNT,
+    ORIGIN_WORDS, OWN_CONTRADICT, OWN_SUBJECT_WORDS, OWN_SUPPORT, SCOPE_MIN_SHARE, SCOPE_WORDS, TECH, TEST_COUNT,
     TODO_HEADING, TODO_LINE, is_generated,
 )
 
@@ -833,8 +833,36 @@ def check_ownership(clause, repo, cand, multi):
         out.append(finding("ownership", "contradict", "the matching lines in %s were written by %s"
                            % (what, people), [ev_commit(repo.name, s) for s in others]))
     else:
-        out.append(finding("ownership", "info", "shared work: matching lines in %s by %s" % (what, people)))
+        described = described_by(repo, clause, cand)
+        if described:
+            names = "; ".join("%s \"%s\"" % (_short(sha), repo.rows[sha]["subject"][:70]) for sha in described)
+            who = ", ".join(sorted({repo.author_name[repo.author_of[sha]] for sha in described}))
+            out.append(finding("ownership", "contradict", "the commit that describes it is by %s: %s; the matching "
+                               "lines in %s are shared (%s)" % (who, names, what, people),
+                               [ev_commit(repo.name, sha) for sha in described]))
+        else:
+            out.append(finding("ownership", "info", "shared work: matching lines in %s by %s" % (what, people)))
     return out
+
+
+def described_by(repo, clause, cand):
+    """The commits whose subject shares the most content words with the claim (at least OWN_SUBJECT_WORDS), when
+    all of them are by others: no commit of the candidate shares as many. Else []."""
+    want = set(terms(clause))
+    scored = []
+    for sha, row in repo.rows.items():
+        if row["merge"] or sha not in repo.author_of:
+            continue
+        n = len(line_terms(row["subject"]) & want)
+        if n >= OWN_SUBJECT_WORDS:
+            scored.append((-n, row["time"], sha))
+    if not scored:
+        return []
+    scored.sort()
+    best = [sha for n, _, sha in scored if n == scored[0][0]]
+    if any(repo.author_of[sha] in cand for sha in best):
+        return []
+    return best[:2]
 
 
 def feature_lines(repo, want):

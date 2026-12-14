@@ -385,6 +385,13 @@ KEYWORD_MIN_TERMS = 2
 # theirs, the wallet and order areas 0-7%.
 OWN_SUPPORT = 0.5
 OWN_CONTRADICT = 0.2
+# in the shared band, the commit message that describes the claim decides: when the commits whose subject shares
+# the most content words with the claim (at least OWN_SUBJECT_WORDS) are all by others, and no commit of the
+# candidate shares as many, the claim is contradicted. campus-eats: "Designed the order lifecycle (placed, paid,
+# preparing, ready, collected)" has 27% of the matching lines (the notification code names every status), and
+# af48ffe "Order status flow: PREPARING, READY, COLLECTED" by Sharvari Kulkarni shares 4 words; the candidate's
+# best shares 2. Lines say who touched the words, the message says whose feature it was
+OWN_SUBJECT_WORDS = 3
 # "complete", "entire", "by myself" need this share of all lines in the repo
 SCOPE_MIN_SHARE = 0.8
 # a claimed duration is contradicted when the history spans less than this part of it
@@ -668,6 +675,13 @@ INSISTS_AUTHOR_SHARE = re.compile(r"((?:[A-Z][\w'-]+ ){0,2}[A-Z][\w'-]+) \d+%")
 # follow-ups per interview: the plan keeps 3 of the 10 turns free (PLAN_QUESTIONS = 7), for follow-ups and
 # the interviewer's own questions
 FOLLOW_UP_MAX = 3
+# a follow-up asks about a name of the project's code the answer itself used ("canMoveTo", "OrderStatus.java",
+# "sys.argv", "KeyError"), when there is one the parent question did not give. A name counts when it is a file of
+# the repo (with its extension), or when it is written as code (an inner capital, an underscore, a dot between two
+# names, or "()" after it) and the repo's code has it: "settle" or "main" in a sentence are words,
+# not anchors, and neither are capitals ("JSON", "HTTP"). Shorter names are left out
+FOLLOW_UP_NAME_MIN = 4
+FOLLOW_UP_CODE_NAME = re.compile(r"[a-z0-9][A-Z]|[A-Za-z]_[A-Za-z]|^[A-Za-z_]\w*\.[A-Za-z_]\w*$")
 # an area is clear after a confirmed answer at its question's level and at least this level: "what it does"
 # alone never clears an area
 AREA_CLEAR_MIN_LEVEL = 2
@@ -730,12 +744,16 @@ HEURISTICS = [
             "its content words occur in the code. Weak support: it shows the feature exists, not "
             "who wrote it." % (KEYWORD_MIN_SHARE * 100, KEYWORD_MIN_TERMS)},
     {"name": "claim_ownership",
-     "value": {"support": OWN_SUPPORT, "contradict": OWN_CONTRADICT, "scope": SCOPE_MIN_SHARE},
+     "value": {"support": OWN_SUPPORT, "contradict": OWN_CONTRADICT, "scope": SCOPE_MIN_SHARE,
+               "subject_words": OWN_SUBJECT_WORDS},
      "why": "In a team repo a claim is checked against who added the lines of the files it is "
-            "about: %d%%+ by the candidate supports it, under %d%% contradicts it. Words like "
+            "about: %d%%+ by the candidate supports it, under %d%% contradicts it. In between, the commit "
+            "messages decide: when the commits that share the most content words with the claim (at least %d) "
+            "are all by others and none of the candidate's shares as many, it is contradicted; else it is "
+            "only noted as shared. Words like "
             "'complete' or 'by myself' need %d%% of all lines. Used only when the candidate's git "
             "identity is found; otherwise ownership is not judged from the history."
-            % (OWN_SUPPORT * 100, OWN_CONTRADICT * 100, SCOPE_MIN_SHARE * 100)},
+            % (OWN_SUPPORT * 100, OWN_CONTRADICT * 100, OWN_SUBJECT_WORDS, SCOPE_MIN_SHARE * 100)},
     {"name": "claim_counts", "value": "tests: build log, else test definitions",
      "why": "A test count is verified when the build ran at least that many tests and "
             "contradicted when it ran fewer, unless the build failed: a failed build stops before every test "
@@ -822,7 +840,9 @@ HEURISTICS = [
             "do not fit in the turns left, planned questions of areas already answered at their level are dropped "
             "first, then the lowest weight. An interviewer's own question answered at the level of a planned "
             "question about the same project and area replaces it (a history question only when it names the "
-            "same commit)." % FOLLOW_UP_MAX},
+            "same commit). The follow-up asks about a name of the project's code the answer used (a file, or a "
+            "function or class name written as code) when the question did not give it, so it follows the answer "
+            "instead of repeating a template; without one it is the template for what is missing." % FOLLOW_UP_MAX},
     {"name": "ai_only_stop",
      "value": {"area_clear_min_level": AREA_CLEAR_MIN_LEVEL, "area_tries": AREA_TRIES, "must_ask": list(MUST_ASK),
                "no_answer_stop": NO_ANSWER_STOP},
