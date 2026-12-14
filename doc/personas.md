@@ -346,3 +346,26 @@ mean and 3.9 s max per answer; persona eval 1.06 s mean, 3.02 s max per judged a
 A first attempt on a fresh Colab runtime ran without llama-cpp-python and tree-sitter installed: every answer fell
 back to the keyword judge without stopping the run (0.0 s per answer, "model reply failed" in the .err files, 488
 of 495). The scores looked plausible; the times and the .err files showed it.
+
+## After day 20: the order lifecycle claim and follow-ups from the answer (issue 4)
+
+The rules are in doc/claims.md and doc/interview.md, "After day 20". Campus Eats' "Designed the order lifecycle" is
+contradicted now, so the plan asks about it: `tests/personas/candidate_02.json` got answers for it (fluent and nervous
+say the status flow is Sharvari's and theirs is the notification when the status changes; assisted describes the
+enum as if it were theirs). The 6 answers are also in `tests/insists_cases.json` (set "issue4", written after the
+phrases were frozen): the words decide 5, all right (fluent and nervous admit, assisted insists), the sixth is left to
+the model. The AI-only and ranking harness scripts of candidate_02 were written again from `ai_only_eval.py`
+(the claim answer is about the lifecycle now, not the wallet).
+
+| run | before | after |
+| --- | --- | --- |
+| persona eval, keyword judge | 488 / 495 | 488 / 495 |
+| persona eval, replay of `runs/t4_issues23` | 492 / 495 | 492 / 495 (15 answers not in the saved run, judged by keywords) |
+| judge eval, replay | 23 / 23 | 23 / 23 |
+| no false author / no false accusation (both) | 120 / 120 | 120 / 120 |
+
+candidate_02's verdicts are the same: Campus Eats is Author for fluent, nervous and injected (their own part) and
+Inconclusive for assisted. The plan's two claim questions are now the complete backend and the order lifecycle (before:
+the wallet). Unit tests 286 (4 new), own candidates 40 of 40,
+report 30 of 30, rank 14 of 14, bias swap 250 of 250, AI-only eval 24 of 24 for both job descriptions; 30 harness runs
+and the ranking (`INTERVIEWER_NO_LLM=1`): no problems. The 15 new answers need a T4 run to be judged by the model.

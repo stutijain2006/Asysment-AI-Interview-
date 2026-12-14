@@ -107,10 +107,8 @@ What the planted cases get:
 
 ## Known limits
 
-- campus-eats "Designed the order lifecycle" comes out *shared* (27% of the matching lines; the
-  lifecycle itself is Sharvari Kulkarni's "Order status flow" commit). It is not a false
-  accusation, but it should be contradicted. Weighting definitions (enum constants, class names)
-  or commit subjects higher might fix it; left for day 17 tuning.
+- campus-eats "Designed the order lifecycle" came out *shared* (27% of the matching lines) until after day 20;
+  the commit messages decide that band now (below, "After day 20").
 - Keyword support is weak: it shows the feature exists, not who wrote it, and it misses
   paraphrases (logtally "malformed" vs "bad line"). BM25 on day 7 and the interview cover this.
 - timetable-ics' fix ("single digit hours") only gets a "maybe" link to 696ecc3 ("fix 9:00
@@ -119,6 +117,28 @@ What the planted cases get:
 - C/C++ includes are not checked for outside libraries; the dependency check covers Python,
   JavaScript and Java.
 - Projects are in resume order; ordering by job relevance is day 7.
+
+## After day 20: the commit message decides the shared band (issue 4)
+
+The order lifecycle claim was the known miss above: the candidate wrote 27% of the matching lines, because her
+notification code names every status, so it was only noted as shared. Who wrote the lines that contain the words is
+not the same as whose feature it was; the commit message says that. Now, in the shared band only (20-50%, a team
+repo, the candidate's git identity known), the commits whose subject shares the most content words with the claim
+decide: when they share at least 3 (`OWN_SUBJECT_WORDS`) and are all by others, and no commit of the candidate shares
+as many, the claim is contradicted, with those commits as evidence. Here af48ffe "Order status flow: PREPARING,
+READY, COLLECTED" by Sharvari Kulkarni shares 4 words; the candidate's best ("notify student when order is placed or
+cancelled") shares 2.
+
+- Only the shared band: a claim the candidate wrote 50%+ of stays verified whatever the messages say, and one under
+  20% was contradicted already. A tie with a commit of the candidate stays shared.
+- What changed on the samples and our own candidates: only this claim (verified -> contradicted). None of the other 8 claims
+  in team repos (campus-eats, labslot) is in the shared band. Had the rule applied to them it would have agreed with
+  5 (the best commit is the candidate's for the verified ones, another author's for the contradicted ones); the other
+  3 have no commit subject with 3 of their words.
+- Two tests in `tests/test_claims.py` (`SharedTest`): the other author's commit message contradicts; the candidate's own
+  message with as many words keeps it shared.
+- Limit: commit subjects are short and the rule needs 3 shared words. A team that writes "wip" or "update" in its
+  messages leaves the band as before (shared, a note, never an accusation).
 
 ## Full table
 
@@ -142,7 +162,7 @@ What the planted cases get:
 | project | claim | status | why |
 | --- | --- | --- | --- |
 | Campus Eats | Built the complete backend of a canteen ordering system in plain Java with no external ... | **contradicted** | 'complete', but the candidate added 23% of the repo's lines (Thenmozhi Selvam 38%, Sharvari Kulkarni 24%, the candidate 23%, Imtiaz Laskar 15%); the matching lines in ... |
-| Campus Eats | Designed the order lifecycle (placed, paid, preparing, ready, collected) | verified | 6 of 7 words found in the code; shared work: matching lines in ApiServer.java, NotificationService.java, OrderStatus.java by Sharvari Kulkarni 38%, Thenmozhi Selvam 35... |
+| Campus Eats | Designed the order lifecycle (placed, paid, preparing, ready, collected) | **contradicted** | the commit that describes it is by Sharvari Kulkarni: af48ffe "Order status flow: PREPARING, READY, COLLECTED"; the matching lines in ApiServer.java, Notificatio... |
 | Campus Eats | implemented the wallet payment and refund logic, with all money handled as integer paise | **contradicted** | the matching lines in ApiServer.java, PaymentService.java, Wallet.java were written by Thenmozhi Selvam 54%, Imtiaz Laskar 28%, the candidate 14%, Sharvari Kulkarni 4% |
 | Campus Eats | Implemented menu search with veg, price and category filters and ranked results, and a ... | verified | the candidate wrote 94% of the matching lines in ApiServer.java, MenuSearch.java, InboxNotifier.java; 12 of 12 words found in the code |
 | Campus Eats | Wrote 52 unit tests on a custom test runner, because external jars such as JUnit were n... | **contradicted** | the count is the team's: lines of the test files were added by the candidate 30%, Sharvari Kulkarni 26%, Imtiaz Laskar 23%, Thenmozhi Selvam 22%; 2 of 6 words found in... |

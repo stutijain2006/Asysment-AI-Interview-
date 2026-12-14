@@ -83,9 +83,41 @@ would no longer line up; for model runs use the persona cases in `scripts/judge_
 
 ## Known limits
 
-- Follow-ups are templates by kind and by what is missing, not written from the answer. An LLM
-  wording could come with the efficiency pass (day 18) if the 20 s budget allows.
+- Follow-ups are templates by kind and by what is missing. Since after day 20 they start from a name of the
+  code the answer used when there is one (below); otherwise they are not written from the answer. An LLM
+  wording was not added (below).
 - The step-down for a plain project question ("what does that part of X do") is vague; it only
   comes after an answer with no level.
 - "Clear" and the AI-only stop rule were extended on day 12: doc/ai_only.md (an answer at level 1
   no longer clears an area, and the next suggestion skips ahead to an area that is not resolved).
+
+## After day 20: follow-ups from the answer's own names (issue 4)
+
+A follow-up repeated its template whatever the answer said: an answer that named the file got "Can you point me to
+where that is: which file or commit has it?". Now the judge lists the names of the project's code an answer used
+(`code_names` in interviewer/judge.py, `names` in the result): a file of the repo ("OrderStatus.java"), or a name
+written as code (an inner capital, an underscore, a dot between two names, "()" after it) that the repo's code has
+("canMoveTo", "clean_note", "sys.argv"). Plain words ("the store", "settle") and capitals ("JSON") are not names. The
+follow-up takes the first one the parent question did not give:
+
+- in general it starts from it, then asks the template for what is missing: 'About commit 0364c91 "validate the
+  request body ..." in Jotter API: you mentioned clean_note. What was the problem with the way it worked before, and
+  why did you pick this way over another?';
+- where the template would ask for what the answer already gave, it asks about the name itself: insisting on a claim
+  ("you mentioned OrderStatus. Which commit added it, and which lines of it did you write yourself?"), a claim or
+  team answer below "how", a plain "how" question, and level 4 ("which one change would you make there first").
+
+The reason in the notes says which name it came from. Answers with no name keep the templates; step-down follow-ups
+(no level) have nothing to start from.
+
+Why not the model: a reworded question is one more call per follow-up (an estimated 3 s on the T4 for about 50 tokens at
+~62 ms each, far more on a CPU),
+its words change the judge's prompt and so the replay of saved GPU runs, and a question has to stay grounded the way
+the brief's sentences are. The name is from the answer and checked against the repo, so it cannot be made up.
+
+Results (keyword judge): 4 of 92 follow-ups in the persona eval start from a name (9 of 108 in the replay of the T4
+run); the persona answers rarely name code (how often real answers do was not measured). All scores unchanged: persona eval 488 of 495 (keywords),
+492 of 495 (replay), unit tests (286, 2 new for this), own candidates, AI-only eval, report, rank, bias swap as before; the 30 harness runs
+and the ranking: no problems.
+
+Limit: only a name, not a phrase: an answer that says "the lock on the order service" in words gets the template.
