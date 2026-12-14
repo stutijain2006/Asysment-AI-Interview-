@@ -45,3 +45,7 @@ change since then (doc/ranking.md): 04 now stands above 02. The ranking rules di
 (`ranker.py` is as on day 14). 04's job fit went from 1.70 to 1.90 because its interview now gives
 Programming level 2; the plan and the judge changed on days 15 to 17. 02 is still at 1.80. The model
 was not used in these runs, so the levels are the keyword judge's.
+
+After these checks (doc/personas.md, "After day 20") 02 and 04 swapped back: both have 1.50 points, and 02
+now wins the tie on skill levels (sum 8 to 7), because its new question about its own Campus Eats commit gives
+ownership level 2. The runs above were not repeated through the Docker image for that change.

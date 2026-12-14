@@ -109,6 +109,13 @@ timing result; the T4 run has to repeat it (judge calls there took at most 5.7 s
   answer belongs to another question. The same thing happened to 05 on the T4 (doc/ai_only.md). It
   says nothing about the ranking; day 16's persona scripts need real answers to claim questions.
 
+## After day 20
+
+`scripts/rank_eval.py`, keyword judge: 03 (2.30), 01 (2.10), 06 (1.90), 02 (1.50), 04 (1.50), 05 (1.30); 14 of
+14 checks. On day 20 04 stood above 02 with the same points. Now 02 wins the tie on skill levels (sum 8 to 7):
+its plan asks about its own Campus Eats commit `b76dd9c` instead of the "how would you" questions alone, and that
+answer gives ownership level 2 (doc/personas.md). The ranking rules did not change.
+
 ## Known limits
 
 - The keyword judge gave level 1 to "(no more answers: the interview should have ended)" on a "how

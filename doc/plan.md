@@ -70,6 +70,15 @@ The brief's `plan` objects keep `area` and `focus` and add `question`, `project`
 `reason`, `evidence` and `points` (extra fields are ignored by the harness). Their evidence goes
 through the validator like everything else.
 
+5. (After day 20) Every project the plan asks about gets a question whose answer can confirm
+   authorship (level 2 or 3, not claim or credit), when the bank has one: first one about what only
+   the commit messages say (`history_only`: a word no file of the final repository has). It takes
+   the place of the lowest-weight question that is not the opener, an ownership flag, the last of
+   its area or of its project, or the last that can confirm its project. When the largest own commit
+   says nothing beyond the code, the commit whose message says most is kept in the bank as a spare
+   own commit question, used only here. Only candidate_02 changed: Campus Eats `b76dd9c` instead of
+   Splitkar `95c2861` (doc/personas.md).
+
 ## suggest and asked
 
 `suggest` returns the next planned question that was not asked yet, with its reason, area,

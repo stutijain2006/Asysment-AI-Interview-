@@ -30,12 +30,17 @@ turns about the project. The first rule that applies wins:
 7. **History not matched** (day 17): answers were judged against what the candidate's own commit
    messages record (fix, revert, decision, own commit with a message body) and none agrees:
    Inconclusive. Someone with the final code and an AI tool explains the code well, but not why it
-   changed (the assisted persona, doc/personas.md).
+   changed (the assisted persona, doc/personas.md). Since day 20 only points of the message that no
+   file of the final repository says count (history-only, doc/judge.md), and the answer must agree
+   with one of those: emberkv's comments explain the bug its fix commit is about. A history question
+   with no such points neither confirms nor blocks.
 8. **Author**: at least 1 confirmed answer about the project (level 2 or more, not held back as
    unconfirmed, not insisting). Answers to claim and credit questions do not count: a good one
-   shows whether the resume holds, not who wrote the code. Without a git identity for the
-   candidate, the confirming answer must be about the history (fix, revert, decision, own commit)
-   and match the commit message.
+   shows whether the resume holds, not who wrote the code. Since day 20 answers to questions about
+   what the candidate would do do not count either (level 4: how to add a requirement, what breaks
+   with more users; `AUTHOR_MAX_QUESTION_LEVEL`): anyone can answer them. Without a git identity for
+   the candidate, the confirming answer must be about the history (fix, revert, decision, own
+   commit) and agree with a history-only point of the commit message.
 9. Otherwise Inconclusive ("N answers about it, none confirmed at level 2").
 
 Never deciding on their own: contradicted feature claims (a tool listed as not done, a count that

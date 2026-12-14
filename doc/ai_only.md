@@ -20,8 +20,10 @@ Evaluation: `python3 scripts/ai_only_eval.py [--out FILE] [--scripts DIR]`. Harn
 - **nothing left to ask** in it (or the plan had no question for it).
 
 It never ends while a follow-up is waiting, while a planned ownership-flag question (`MUST_ASK`:
-claim, credit, bulk, missing file, team, identity) is unasked, or while a project of the plan has
-not been asked about. It ends early after `NO_ANSWER_STOP` = 4 answers in a row that are empty or
+claim, credit, bulk, missing file, team, identity) is unasked, while a project of the plan has
+not been asked about, or (since day 20) while a project has had no question whose answer can
+confirm authorship and the plan has one: such a question is also never skipped to save turns, and
+is suggested before the rest (doc/personas.md, Campus Eats). It ends early after `NO_ANSWER_STOP` = 4 answers in a row that are empty or
 only injected text (off-topic answers do not count: they are answers). Otherwise turn 10.
 
 Moving on, in both modes: the next suggestion is a waiting follow-up, else the first planned

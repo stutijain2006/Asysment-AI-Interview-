@@ -52,6 +52,12 @@ Everything else is a rule:
   passes the match guard) shows at least level 2, up to the question's level, also when the model
   said no to what/how/why or to on_topic. Short and broken answers that said the right thing lost
   their level before (doc/personas.md).
+- **History-only** (after day 20): a point of the commit message with a content word that neither the
+  question nor any file of the final repository has (code, comments, tests, docs; everyday words like
+  "still" left out) is listed in `history_only`; a match on such a point that shares such a word with the
+  answer is in `history_matches`. Levels do not use it; the report does (doc/report.md, rule 7). emberkv's
+  comments explain the bug of `4052e52`, so an answer built from the code matched the message without
+  knowing anything of the time.
 - **Insists** is reported (assessment, notes: the turn stays unclear, "worth a follow-up") and never
   changes the level. The report uses it (doc/report.md).
 - **No level**: empty answer, only injected text, off topic, or on topic without what/how/why.

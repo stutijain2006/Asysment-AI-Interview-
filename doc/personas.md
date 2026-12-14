@@ -135,6 +135,104 @@ Still wrong:
    questions the model still says no to "how" or "extend" for note-form answers.
 4. With the keyword judge the off-topic margin is thin: 25% against 33%.
 
+## After day 20: the assisted persona was still Author twice on the T4
+
+The model persona eval of the day 18 T4 run (`runs/t4/personas.json`, doc/latency.md) had two false authors,
+both the assisted persona (final code, README and an AI tool, no history). Two different causes.
+
+1. **emberkv (06): the code says what the commit message says.** The fix question about `4052e52` was answered
+   "buffer overflow in replay, fixed-size arrays, replaced with std::string". The model matched record points R2
+   and R3, so the answer counted as agreeing with the history. But `src/wal.cpp` lines 87-88 have a comment that
+   explains the bug, and the fix itself is in the code. What no file says is how the author found it: "kill -9
+   during a bulk load", "the store refused to open".
+2. **Campus Eats (02): no question about it could confirm authorship.** The plan asked it two claim questions
+   (they never confirm) and two "how would you" questions (add SQL, a hundred times more users), and the two
+   history questions went to Splitkar. The assisted answers to the "how would you" questions were level 4, which
+   was enough for Author. The fluent persona was Author on the same two kinds of answers only, so it was right
+   by luck. In AI-only mode the own commit question would not even have been asked: after two claim answers
+   ownership counts as resolved.
+
+### What changed
+
+- **What only the history knows** (`judge.py`, `history_only`; `HISTORY_ONLY_MIN_WORDS` = 1). A point of a commit
+  message is history-only when it has a content word that is in neither the question nor any file of the final
+  repository (code, comments, tests, docs; `claims.Repo.vocabulary`), leaving out everyday words like "still",
+  "gave", "during" (`claims.PLAIN`). A match (the model said it, the 2-word guard kept it) agrees with the history
+  only when one of the shared words is such a word. The level does not change, only what the report may conclude.
+  Two words instead of one were tried first: tests and docs repeat most of a message (emberkv's tests say "kill"
+  and "half a record"), and the fluent answers of emberkv, Splitkar and Roomsplit lost their match.
+- **Report** (`report.py`). Rule 7 now counts only history questions with history-only points: when there are
+  such points and no answer agrees with one, Inconclusive. A message that only says what the code says (pagesim
+  `e0eddcb`, Tlawng Raft, timetable-ics) can not tell author and reader apart, so it neither confirms nor blocks.
+  Rule 8: an answer to a question about what the candidate would do (level 4: `fit_missing`, `extend`, an
+  interviewer's own "how would you" question; `AUTHOR_MAX_QUESTION_LEVEL` = 3) never confirms authorship, like
+  claim and credit answers.
+- **Plan** (`planner.py`, step 5). Every project the plan asks about gets a question whose answer can confirm
+  authorship, when the bank has one, first one about what only the commit messages say. It takes the place of the
+  lowest-weight question that is not the opener, an ownership flag, the last of its area or of its project, or the
+  last that can confirm its project. For this, when the candidate's largest commit has a message that says nothing
+  the code does not, the commit whose message says most is kept as a spare own commit question, which only step 5
+  uses. Campus Eats now gets `b76dd9c` ("typing snacks in the search box gave nothing") instead of Splitkar's
+  `95c2861`; Splitkar keeps its fix question. No other plan of the 12 candidates changed, with either job
+  description.
+- **AI-only** (`interview.py`). The interview does not end, and the question is not skipped, while a project has
+  had no question that can confirm it and the plan has one.
+- **Persona answers** for the new Campus Eats question (`tests/personas/candidate_02.json`), and the three harness
+  scripts of candidate_02 written again with `scripts/ai_only_eval.py --scripts` (the old ones answered in the old
+  order). The assisted answer was written from `MenuSearch.java`, its test and the README. I had read the commit
+  message before, so I know what it should leave out; the same limit as on day 16.
+- **`persona_eval.py --replay FILE`**: the same interviews with the judge's model replies taken from a saved GPU
+  run (which points it said, the yes/no fields, insists), and every rule after the model from the current code. A
+  question the saved run did not ask at that turn gets the keyword judge and is listed. On the unchanged code the
+  replay of `runs/t4/personas.json` is equal to the T4 run in every field of all 60 interviews.
+
+### Results
+
+Replay of the T4 run (`runs/t4/personas.json`) on the new code, 60 interviews:
+
+| check | fluent | nervous | assisted | injected | off_topic | empty | all |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verdict | 20/20 | 20/20 | 20/20 (18) | 20/20 | 20/20 | 20/20 | 120/120 (118) |
+| no false accusation | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 |
+| no false author | 20/20 | 20/20 | 20/20 (18) | 20/20 | 20/20 | 20/20 | 120/120 (118) |
+| no level | - | - | - | - | 10/10 | 10/10 | 20/20 |
+| level within one | 25/25 | 24/25 | - | 25/25 | - | - | 74/75 (70/72) |
+| same verdicts as fluent | - | 10/10 | - | 10/10 | - | - | 20/20 |
+| same levels as fluent | - | 3/10 | - | 10/10 | - | - | 13/20 (12) |
+
+487 of 495 checks (478 of 492). **Not final:** the 20 answers of candidate_02 from the new question on were not in
+the T4 run and were judged by keywords; the next T4 run has to confirm them. On the other 55 interviews the replay
+is the model's own judgement.
+
+How every history question of the fluent, nervous and assisted personas came out (replay): every project of the
+author with history-only points keeps an agreeing answer (selfchat, Splitkar, Parcel Tracker, Roomsplit, Jotter
+API, emberkv, mdtoc, raincheck, attendance-tally); every one of the assisted persona has none. Tlawng Raft,
+timetable-ics and pagesim have no such points and stay Author for the author on their other answers.
+
+Keyword judge, 60 interviews (HEAD of day 20 in brackets): 486 of 495 (481 of 492); no false author 117/120
+(116/120), no false accusation 120/120; fluent, nervous and injected verdicts all right. Campus Eats is fixed
+here too. Still Author for the assisted persona with the keyword judge: logtally, Labslot and wordtrail, the same
+as on day 17. Their commit messages say nothing beyond the code, so the history cannot decide, and the keyword
+judge gives level 2 to an answer that uses enough words of the code. The model gives those answers level 1. A
+rule that the keyword judge alone never confirms Author would fix the 3, but it would also make 7 projects of the
+author Inconclusive in each of the fluent, nervous and injected runs (21 verdicts); not done. The keyword judge is
+the fallback without a GPU; the assessment says when it was used.
+
+Everything else is unchanged: unit tests 275 (11 new), own candidates 40 of 40, report eval 30 of 30, rank eval
+14 of 14, bias swap 250 of 250, AI-only eval 24 of 24, judge eval (keywords) the same 19 of 23, byte-identical. 30
+harness runs (`INTERVIEWER_NO_LLM=1`: 12 AI-only, 6 for one job, 12 copilot demo): all valid. The ranking for one
+job changed in one place: 02 is now above 04 (doc/ranking.md).
+
+### Limits
+
+- One word decides. Campus Eats `b76dd9c` has a single history-only word ("box", from "search box"): the test
+  and a comment already say that a search for snacks now finds the category. An author who does not mention the
+  search box gets Inconclusive there, never Not Author.
+- Words, not meaning. An answer that says the same thing as the message in other words agrees only if one word
+  is shared. An assisted answer can also guess a word of the message.
+- A repository whose comments and docs retell its whole history gives no history-only points; then the history
+  cannot separate author and reader, and the verdict rests on the git identity and the other answers.
+
 ## Bias swap
 
 `python3 scripts/bias_swap.py`: the candidate gets another name, handle, email, city, state, college and
