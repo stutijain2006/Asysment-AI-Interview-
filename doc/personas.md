@@ -333,3 +333,16 @@ Everything else is unchanged: unit tests 282 (7 new, one of them over `tests/ins
 report eval 30 of 30, rank eval 14 of 14 (the same order), bias swap 250 of 250, AI-only eval 24 of 24 for both job
 descriptions, and the harness scripts written from it are byte-identical. 30 harness runs (`INTERVIEWER_NO_LLM=1`:
 12 AI-only, 6 for one job, 12 copilot demo) and the ranking: all valid.
+
+**T4 run with the new code** (Colab, Tesla T4, 2026-12-14, `runs/t4_issues23/`: the persona eval with the model and
+the judge eval once, as for issue 1): the same table as the replay above, 492 of 495, and the same verdicts and
+levels in all 60 interviews. No false author 120/120, no false accusation 120/120, same levels as fluent 17/20 (12
+before the change), level within one 75/75 (73). The 3 failures are the 3 nervous interviews named above. In 9
+interviews single turns differ from the replay: the new follow-ups the replay judged by keywords got a level or an
+`insists` from the model now; none changed a verdict or a level of the table. The second opinion filled 75 of the 406
+answers the model judged (fluent 15, nervous 20, injected 15, assisted 25). Judge eval: 23 of 23 (22 before), 1.0 s
+mean and 3.9 s max per answer; persona eval 1.06 s mean, 3.02 s max per judged answer.
+
+A first attempt on a fresh Colab runtime ran without llama-cpp-python and tree-sitter installed: every answer fell
+back to the keyword judge without stopping the run (0.0 s per answer, "model reply failed" in the .err files, 488
+of 495). The scores looked plausible; the times and the .err files showed it.

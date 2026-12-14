@@ -211,10 +211,11 @@ a level from the model that is off by one or more (candidate_05 extend: the flue
 answer, not only by its position: the model's reply depends only on the prompt. Before, the replay of the
 insists change counted a false author for logtally that came from a keyword-judged turn that had only moved. The
 new turns (follow-ups the changes add) are still judged by keywords and listed: 28 answers in the final replay of
-the 60 interviews, so the next T4 run has to confirm them. `judge_eval.py --replay` does the same for the judge eval.
+the 60 interviews; the T4 run confirmed them (doc/personas.md). `judge_eval.py --replay` does the same for the judge eval.
 
 ### Limits
 
 - The phrases are English and were written by the same person as the persona answers. Answers in other words are
   left to the model, which is where the noise was.
-- Not run on the GPU yet: the replay uses the model's saved replies, the new follow-ups were judged by keywords.
+- T4 run with the new code (Colab, 2026-12-14, `runs/t4_issues23/`): judge eval 23 of 23, 1.0 s mean and 3.9 s max
+  per answer; persona eval the same 492 of 495 as the replay, verdicts and levels identical (doc/personas.md).
