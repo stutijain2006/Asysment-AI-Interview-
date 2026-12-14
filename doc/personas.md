@@ -200,9 +200,46 @@ Replay of the T4 run (`runs/t4/personas.json`) on the new code, 60 interviews:
 | same verdicts as fluent | - | 10/10 | - | 10/10 | - | - | 20/20 |
 | same levels as fluent | - | 3/10 | - | 10/10 | - | - | 13/20 (12) |
 
-487 of 495 checks (478 of 492). **Not final:** the 20 answers of candidate_02 from the new question on were not in
-the T4 run and were judged by keywords; the next T4 run has to confirm them. On the other 55 interviews the replay
-is the model's own judgement.
+487 of 495 checks (478 of 492). The 20 answers of candidate_02 from the new question on were not in the day 18 run
+and were judged by keywords there, so this table was a forecast; the T4 run below replaces it.
+
+**T4 run with the new code** (Colab, Tesla T4, 2026-12-14, `runs/t4_issue1/`: the persona eval with the model and
+the judge eval once; not the whole `t4_timing.sh`):
+
+| check | fluent | nervous | assisted | injected | off_topic | empty | all |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| verdict | 20/20 | 20/20 | 20/20 (18) | 20/20 | 20/20 | 20/20 | 120/120 (118) |
+| no false accusation | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 20/20 | 120/120 |
+| no false author | 20/20 | 20/20 | 20/20 (18) | 20/20 | 20/20 | 20/20 | 120/120 (118) |
+| no level | - | - | - | - | 10/10 | 10/10 | 20/20 |
+| level within one | 25/25 | 23/25 | - | 25/25 | - | - | 73/75 (70/72) |
+| same verdicts as fluent | - | 10/10 | - | 10/10 | - | - | 20/20 |
+| same levels as fluent | - | 2/10 | - | 10/10 | - | - | 12/20 (12) |
+
+485 of 495 checks (day 18: 478 of 492); `record` 1.08 s mean, 3.03 s max; peak RAM 1.0 GB.
+
+- The only verdicts that changed from day 18 are the two false authors: emberkv and Campus Eats of the assisted
+  persona are Inconclusive now. Every other project of the 60 interviews has the same verdict (only the wording of
+  some reasons changed).
+- Campus Eats `b76dd9c` with the model: fluent, nervous and injected agree with the history-only point ("search
+  box") and are Author; the assisted answer matches the same two points through words the code has ("snacks",
+  "item") and is Inconclusive.
+- The 10 failing checks are all nervous levels (issue 3). Two more than in the replay: the nervous answer of 02 to
+  the design question gets no level from the model, the same failure as on day 18 (there it was the `extend`
+  question too).
+- The 55 interviews the replay could take from day 18 are identical to this run in every field, and the replay of
+  this run with the current code is identical to it: `--replay` gives the model's own result when the questions
+  are the same.
+- Judge eval: 22 of 23 as on day 18 (the failure is issue 2); 1.2 s mean, 3.2 s max per answer. Levels and
+  matches are the same for all 31 answers. One assessment gained the new sentence: the nervous answer to the
+  Roomsplit `bfda8cc` case ("float give 113.33 type numbers, sum not zero ...") matches the message, but only
+  through words the code has ("sum" is in `cli.py` and the tests). Right by the rule: it says nothing the code
+  does not; "summed them by hand" and "old room.json files are converted" are left out.
+- Tried and dropped after this run: leaving the everyday words out of the answer's shared words as well (they are
+  only left out when deciding which points are history-only). Splitkar's fluent author wrote "asked somebody to pay
+  one paisa"; "somebody" is the only word of that point no file has, and without it the author was Inconclusive.
+- Not repeated on the T4 for this change: the 30 harness runs with the model, the ranking and the timing. They
+  ran without the model on the CPU (above), and the model calls per answer are the same as on day 18.
 
 How every history question of the fluent, nervous and assisted personas came out (replay): every project of the
 author with history-only points keeps an agreeing answer (selfchat, Splitkar, Parcel Tracker, Roomsplit, Jotter

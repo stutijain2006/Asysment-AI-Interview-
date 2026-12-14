@@ -568,6 +568,9 @@ class Judge:
             if vocab is None or len(beyond_code(it["text"], question, vocab)) < HISTORY_ONLY_MIN_WORDS:
                 continue
             only.append(it["id"])
+            # a shared word only has to be missing from the repository. Everyday words (PLAIN) are not left out on
+            # this side: the author of Splitkar wrote "asked somebody to pay one paisa", and "somebody" is the only
+            # word of the point that no file has; without it the author was Inconclusive (T4 replay after day 20)
             if it["id"] in matches and len(self.shared(it, answer, question) - vocab) >= HISTORY_ONLY_MIN_WORDS:
                 agreed.append(it["id"])
         return only, agreed
