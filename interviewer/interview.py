@@ -71,6 +71,21 @@ STEP_DOWN = {
     1: "In your own words, what does that part of {project} do?",
     2: "Let's take a smaller step: what does that part of {project} do, and how does it work?",
 }
+# when the answer used a name of the project's code the question did not give (FOLLOW_UP_CODE_NAME), the follow-up
+# starts from it: "you mentioned {name}." before the template, or these, which ask about the name itself where the
+# template would ask for something the answer already gave (a file, the steps)
+NAMED_HOW = "you mentioned {name}. How does it work, step by step: what comes in, what happens to it, what comes out?"
+NAMED_WANT_HOW = {
+    "how": NAMED_HOW,
+    "claim": "you mentioned {name}. Which commit added it, and how does it work?",
+    "team": "you mentioned {name}. Which lines of it are yours, and how does your part work?",
+}
+NAMED_EXTEND = "you mentioned {name}. Which one change would you make there first, and what exactly would it fix?"
+NAMED_INSISTS = {
+    "claim": "you mentioned {name}. Which commit added it, and which lines of it did you write yourself?",
+    "credit": "you mentioned {name}. Did you write it yourself, or did it start from the work the README credited "
+              "before?",
+}
 # kinds whose focus names the part asked about (a requirement, a function, the build), used as the lead
 FOCUS_LEAD = ("fit_shown", "how", "build_error", "missing_file")
 
@@ -93,13 +108,30 @@ def _about(q):
     return "About %s: " % project if project else ""
 
 
+def _named(q, res):
+    """The first name of the code the answer used that the question did not give, or None."""
+    asked = q.get("question") or ""
+    return next((n for n in res.get("names") or [] if n not in asked), None)
+
+
+def _ask(q, res, named, text):
+    """(question, reason) with the lead: about the answer's own name when there is one, else the template."""
+    name = _named(q, res)
+    if not name:
+        return _about(q) + text, ""
+    text = (named or "you mentioned {name}. ").format(name=name) + ("" if named else text)
+    lead = _about(q)
+    return (lead + text if lead else text[0].upper() + text[1:]), ", from %s, which the answer named" % name
+
+
 def follow_up(q, res):
     """(question text, level, why) for a follow-up to a judged answer, or None when the answer is clear."""
     kind, level, got = q.get("kind"), q["level"], res["level"]
     if res["status"] == "error":
         return None
     if res.get("insists") and kind in INSISTS:
-        return _about(q) + INSISTS[kind], level, "the answer insists on what the repository does not show"
+        text, about = _ask(q, res, NAMED_INSISTS.get(kind), INSISTS[kind])
+        return text, level, "the answer insists on what the repository does not show" + about
     if res["status"] in ("empty", "flagged", "off_topic", "no_level"):
         if level <= 1:
             return None     # nothing simpler to ask; the area stays open
@@ -118,16 +150,19 @@ def follow_up(q, res):
         return STEP_DOWN[step].format(project=q.get("project") or "the project"), step, \
             "the answer gave no level, so the follow-up asks one step lower"
     if res.get("unconfirmed") and kind in UNCONFIRMED:
-        return _about(q) + UNCONFIRMED[kind], level, \
-            "the answer matches nothing the commit message records; a detail of the time can confirm it"
+        text, about = _ask(q, res, None, UNCONFIRMED[kind])
+        return text, level, \
+            "the answer matches nothing the commit message records; a detail of the time can confirm it" + about
     if got is not None and got < level:
         if level >= 4:
-            text = WANT_EXTEND
+            text, about = _ask(q, res, NAMED_EXTEND, WANT_EXTEND)
         elif level == 3:
-            text = WANT_WHY.get(kind, "What problem did that solve, and why this way rather than another?")
+            text, about = _ask(q, res, None,
+                               WANT_WHY.get(kind, "What problem did that solve, and why this way rather than another?"))
         else:
-            text = WANT_HOW.get(kind, WANT_HOW["how"])
-        return _about(q) + text, level, "the answer stayed at level %d of a level %d question" % (got, level)
+            how = kind if kind in WANT_HOW else "how"
+            text, about = _ask(q, res, NAMED_WANT_HOW.get(how), WANT_HOW[how])
+        return text, level, "the answer stayed at level %d of a level %d question%s" % (got, level, about)
     return None
 
 

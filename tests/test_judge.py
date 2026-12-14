@@ -305,6 +305,17 @@ class JudgeTest(unittest.TestCase):
         res = j.judge(2, q["question"], q, "find in the store is a function of the store class.")
         self.assertEqual((res["level"], res["second_opinion"]), (1, ["what"]))
 
+    def test_code_names_the_answer_used(self):
+        # issue 4: a follow-up can ask about what the answer named. Files of the repo and names written as code
+        # that the code has; plain words ("store", "find") and names the code does not have are not taken
+        j, _ = self.make({})
+        names = j.code_names("notes", "I put it in store.py: Store.find walks x3 and x4 (not the_cache, "
+                                      "not searchAll), and find() returns the word to the store.")
+        self.assertEqual(names, ["store.py", "Store.find", "find"])
+        self.assertEqual(j.code_names("notes", "The store finds the word."), [])
+        res = j.judge(1, self.how_q()["question"], self.how_q(), "Store.find in store.py goes over the words.")
+        self.assertEqual(res["names"], ["Store.find", "store.py"])
+
     def test_second_opinion_only_fills_a_gap(self):
         q = self.how_q()
         answer = "class store, def find, self and word in, return word."
@@ -374,7 +385,8 @@ class StanceTest(unittest.TestCase):
         self.assertIsNone(s("claim", "It is in the PaymentService class.", self.CE, self.COMPLETE))
 
     def test_labelled_answers(self):
-        # tests/insists_cases.json: 155 claim and credit answers labelled by hand (doc/judge.md, "After day 20").
+        # tests/insists_cases.json: 161 claim and credit answers labelled by hand (doc/judge.md, "After day 20";
+        # the 6 of "issue4" are the persona answers to the order lifecycle claim).
         # Clear words must never be wrong; the rest goes to the model
         with open(os.path.join(ROOT, "tests", "insists_cases.json")) as f:
             cases = json.load(f)
@@ -386,7 +398,7 @@ class StanceTest(unittest.TestCase):
                 if said != c["insists"]:
                     wrong.append(c["answer"])
         self.assertEqual(wrong, [])
-        self.assertEqual(decided, {"personas": 48, "second": 37, "third": 21, "frozen": 18})
+        self.assertEqual(decided, {"personas": 48, "second": 37, "third": 21, "frozen": 18, "issue4": 5})
 
     def test_credit(self):
         s = judge.stance

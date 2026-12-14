@@ -72,6 +72,26 @@ class FollowUpTest(unittest.TestCase):
         self.assertTrue(text.startswith('About the resume claim "Redis caching": '))
         self.assertIn("which file or commit", text)
 
+    def test_follow_up_starts_from_a_name_the_answer_used(self):
+        # issue 4: the template for what is missing, from a name of the code the answer used
+        fix = q("fix", "understanding", 2, sha=SHA)
+        r = dict(res(1, fix, 1, unconfirmed=True), names=["latest_event", "Parcel"])
+        text, _, why = follow_up(fix, r)
+        self.assertTrue(text.startswith('About commit 9400b2b "fix: wrong status" in Parcel: you mentioned '
+                                        'latest_event. How did you first notice'), text)
+        self.assertIn("from latest_event, which the answer named", why)
+        # where the template would ask for what the answer gave, the question is about the name itself
+        c = q("claim", "ownership", 2, text='The resume says "Redis caching". Which part is that?')
+        text, _, _ = follow_up(c, dict(res(1, c, 2, insists=True), names=["cache.py"]))
+        self.assertIn("you mentioned cache.py. Which commit added it", text)
+        how = q("how", "understanding", 2, text="How does the search work?")
+        text, _, _ = follow_up(how, dict(res(1, how, 1), names=["searchNotes"]))
+        self.assertIn("you mentioned searchNotes. How does it work, step by step", text)
+        # a name the question gave is not news; without a name the template stays
+        r = dict(res(1, fix, 1, unconfirmed=True), names=["9400b2b"])
+        self.assertNotIn("mentioned", follow_up(fix, r)[0])
+        self.assertNotIn("mentioned", follow_up(fix, res(1, fix, 1, unconfirmed=True))[0])
+
     def test_no_level_steps_down_or_stops(self):
         what = q("what", "understanding", 1)
         self.assertIsNone(follow_up(what, res(1, what, None, status="empty")))

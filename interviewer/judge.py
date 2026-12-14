@@ -40,7 +40,7 @@ from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WOR
                          JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
                          HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS, INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE,
                          INSISTS_CLAIM_WORDS, INSISTS_DENIAL, INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS,
-                         is_generated)
+                         FOLLOW_UP_CODE_NAME, FOLLOW_UP_NAME_MIN, is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
@@ -358,6 +358,7 @@ class Judge:
         self.redact = redact or (lambda t: t)
         self.repos = repos or {}            # repo name -> claims.Repo
         self.index = index
+        self._identifiers = {}              # repo name -> names in its code (code_names)
         self.project_repo = {p["name"]: p.get("repo") for p in projects or []}
         self._commits = {}
         self.calls = []                     # (turn, method, seconds)
@@ -554,6 +555,33 @@ class Judge:
         insists = insists if isinstance(insists, bool) else None
         return flags, [it["id"] for it in items if out.get(it["id"]) == "said"], insists
 
+    def code_names(self, repo_name, answer):
+        """Names of the project's code the answer itself uses, in its order: files of the repo ("OrderStatus.java",
+        "src/cli.js") and names written as code that its code has ("canMoveTo", "sys.argv"). FOLLOW_UP_CODE_NAME."""
+        repo = self.repos.get(repo_name)
+        if repo is None or not answer:
+            return []
+        files = {p.rsplit("/", 1)[-1] for p in repo.text}
+        if repo_name not in self._identifiers:
+            self._identifiers[repo_name] = {w for p, lines in repo.text.items() if not repo.doc[p]
+                                            for line in lines for w in re.findall(r"[A-Za-z_]\w*", line)}
+        known = self._identifiers[repo_name]
+        out = []
+        for m in re.finditer(r"[A-Za-z_][\w./-]*\w(\(\))?", answer):
+            tok = m.group(0)
+            called = tok.endswith("()")
+            base = tok[:-2] if called else tok
+            base = base.rsplit("/", 1)[-1]
+            if base in files and "." in base:
+                name = base
+            elif (called or FOLLOW_UP_CODE_NAME.search(base)) and all(w in known for w in base.split(".")):
+                name = base
+            else:
+                continue
+            if len(name) >= FOLLOW_UP_NAME_MIN and name not in out:
+                out.append(name)
+        return out
+
     def vocabulary(self, repo_name, question, answer):
         """Content words of the project's code the question and answer are closest to (keyword judge only): the
         one code block shown to the model is too small to tell a short on-topic answer from an off-topic one."""
@@ -625,7 +653,7 @@ class Judge:
                "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
                "flagged": [], "injection": None, "quote": None, "method": None, "record": [],
-               "history_only": [], "history_matches": [], "second_opinion": []}
+               "history_only": [], "history_matches": [], "second_opinion": [], "names": []}
         kept, flagged, reason = split_answer(answer)
         res["flagged"], res["injection"] = flagged, reason
         items, header, code = self.material(q, question, kept)
@@ -681,6 +709,8 @@ class Judge:
                 res["status"] = "off_topic"
             elif level is None:
                 res["status"] = "no_level"
+        if res["status"] not in ("empty", "flagged"):
+            res["names"] = self.code_names(q.get("repo") or self.project_repo.get(q.get("project")), kept)
         target = [w for i in res["matches"] for w in terms(by_id[i]["text"])] or \
             terms(question) + (terms(code[1]) if code else [])
         res["quote"] = pick_quote(kept, target) if kept else None
