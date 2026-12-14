@@ -236,6 +236,21 @@ class JudgeTest(unittest.TestCase):
         res = j.judge(1, self.q["question"], self.q, "The import script made the notes stale.")
         self.assertEqual(res["method"], "keywords")
 
+    def test_history_only_points(self):
+        # no file of the repository says anything of the revert message, so every point is history-only
+        j, _ = self.make(lambda schema: dict(flags(what=True, how=True, why=True),
+                                             **{k: "said" for k in schema["properties"] if k.startswith("R")}))
+        answer = ("The import script wrote notes straight to the file, so the server process kept showing "
+                  "stale notes until a restart. Invalidation was too much work for a millisecond lookup.")
+        res = j.judge(1, self.q["question"], self.q, answer)
+        self.assertEqual(len(res["history_only"]), len(res["record"]))
+        self.assertTrue(res["history_matches"])
+        self.assertTrue(set(res["history_matches"]) <= set(res["matches"]))
+        # not a history question: no history fields
+        what = dict(self.q, kind="what", level=1, question="What does Notes do?", evidence=[])
+        res = j.judge(2, what["question"], what, "A notes app for the terminal.")
+        self.assertEqual((res["history_only"], res["history_matches"]), ([], []))
+
     def test_own_question(self):
         projects = [{"name": "Notes", "repo": "notes"}, {"name": "Other App", "repo": "other-app"}]
         q = judge.own_question("Why did you revert %s in the notes repo?" % self.revert[:7], projects,
@@ -254,6 +269,59 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("CODE C (store.py", fake.calls[0][1])
         self.assertIn({"type": "code", "repo": "notes", "path": "store.py", "start_line": 2, "end_line": 13},
                       res["evidence"])
+
+
+class HistoryOnlyTest(unittest.TestCase):
+    """After day 20 (emberkv): a point of the commit message that a comment in the final code also says is not
+    history-only; an answer that only repeats it does not agree with what only the author knows."""
+
+    BODY = ("Replay read every value into a fixed buffer, so one long value overflowed the buffer on the next start. "
+            "A kill -9 during a bulk load left half a record at the end and the store refused to open.")
+
+    @classmethod
+    def setUpClass(cls):
+        r = cls.repo = Repo()
+        r.write("wal.py", "def replay(f):\n    # one long value overflowed the fixed buffer on the next start\n"
+                          "    return f.read()\n")
+        r.commit("first version", *ASHA, T0)
+        r.write("wal.py", "def replay(f):\n    # one long value overflowed the fixed buffer on the next start,\n"
+                          "    # so the length is checked first\n    return f.read(4096)\n")
+        cls.fix = r.commit("fix replay for long values\n\n" + cls.BODY, *ASHA, T0 + DAY)
+        cls.facts = forensics.analyse(r.path, "kv")
+        cls.r = claims.Repo(r.path, "kv", cls.facts)
+        cls.q = {"kind": "fix", "area": "understanding", "level": 2, "project": "KV", "repo": "kv",
+                 "question": 'In KV, commit %s "fix replay for long values": how did you notice this bug, and what '
+                             'was causing it?' % cls.fix[:7],
+                 "focus": "the replay bug", "evidence": [{"type": "commit", "repo": "kv", "commit": cls.fix}],
+                 "points": [cls.BODY]}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.repo.close()
+
+    def judged(self, answer):
+        fake = FakeLLM(lambda schema: dict(flags(what=True, how=True),
+                                           **{k: "said" for k in schema["properties"] if k.startswith("R")}))
+        j = judge.Judge(fake, None, {"kv": self.r}, None, mode="llm")
+        return j.judge(1, self.q["question"], self.q, answer)
+
+    def test_point_the_code_says_is_not_history_only(self):
+        res = self.judged("One long value overflowed the fixed buffer, so I check the length first.")
+        self.assertEqual(len(res["record"]), 2)
+        self.assertEqual(res["history_only"], ["R2"])       # R1 is in the comment of wal.py
+        self.assertEqual(res["matches"], ["R1"])             # the model and the match guard agree it was said
+        self.assertEqual(res["history_matches"], [])          # but anyone with the code can say it
+        self.assertEqual(res["level"], 2)                     # the level does not change
+        self.assertIn("does not show what only the author knows", res["assessment"])
+
+    def test_author_states_what_no_file_says(self):
+        res = self.judged("I killed it with -9 during a bulk load, half a record was left and the store refused "
+                          "to open.")
+        self.assertEqual(res["history_matches"], ["R2"])
+
+    def test_plain_words_are_not_history(self):
+        from interviewer.claims import beyond_code
+        self.assertEqual(beyond_code("it still gave nothing during the load", "", set()), {"load"})
 
 
 if __name__ == "__main__":

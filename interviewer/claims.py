@@ -93,6 +93,21 @@ def terms(text):
     return seen
 
 
+# everyday words that STOP keeps but that say nothing about a project: a commit message point is not history-only
+# because it says "still", "gave" or "during" and the code does not (Campus Eats 3e0e706 had only "still")
+PLAIN = {stem(w) for w in """
+now still through against during gave reason somebody someone something anything nothing everything everyone anyone
+again already never ever even once today later earlier until since back around along across between among within
+upon whether though although however therefore thus else rather quite really actually perhaps maybe almost enough
+too went came took goes going gone
+""".split()}
+
+
+def beyond_code(text, question, vocabulary):
+    """Content words of a text that neither the question nor the final repository contains (PLAIN words left out)."""
+    return set(terms(text)) - set(terms(question)) - vocabulary - PLAIN
+
+
 def line_terms(line):
     return {stem(w) for w in words(line) if len(w) >= 3}
 
@@ -158,6 +173,18 @@ class Repo:
         self.author_name = {a["id"]: a["names"][0] if a["names"] else a["id"] for a in facts["authors"]}
         self._lines_by = None
         self._blame = {}
+        self._vocabulary = None
+
+    def vocabulary(self):
+        """Content word stems of every text file at HEAD, code, comments and docs alike: what anyone who reads the
+        final repository (or asks an AI tool about it) can say without knowing its history."""
+        if self._vocabulary is None:
+            found = set()
+            for lines in self.text.values():
+                for line in lines:
+                    found.update(terms(line))
+            self._vocabulary = found
+        return self._vocabulary
 
     def _todo(self):
         todo = set()

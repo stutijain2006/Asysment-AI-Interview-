@@ -33,12 +33,12 @@ import time
 from . import evidence as evidence_mod
 from . import gitrepo, injection, late
 from . import llm as llm_mod
-from .claims import ev_code, ev_commit, terms
+from .claims import beyond_code, ev_code, ev_commit, terms
 from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_CHARS,
                          JUDGE_CODE_LINES, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS,
                          JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
                          JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
-                         is_generated)
+                         HISTORY_ONLY_MIN_WORDS, is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
@@ -289,6 +289,9 @@ def assessment(res, q, items, method):
             first = by_id[res["matches"][0]]
             text += " It agrees with %d of the %d record points, e.g. %s (%s)." % (
                 len(res["matches"]), len(items), _quoted(first["text"]), first["source"])
+            if res["history_only"] and not res["history_matches"]:
+                text += " The final code, its comments or docs say the same, so this does not show what only the " \
+                        "author knows."
         elif res["history"]:
             text += " It matches none of the %d points the commit message records, so it is not confirmed " \
                 "by the history" % len(items)
@@ -550,13 +553,33 @@ class Judge:
         """Content words an item and the answer share that the question does not already give."""
         return (set(terms(item["text"])) & set(terms(answer))) - set(terms(question))
 
+    def item_vocabulary(self, item):
+        """The words of the final repository a commit message item is about (empty when it is not one)."""
+        repo = next((self.repos.get(e["repo"]) for e in item["evidence"] if e.get("type") == "commit"), None)
+        return repo.vocabulary() if repo is not None else None
+
+    def history_only(self, items, matches, question, answer):
+        """(items that say something the final repository does not, matched ones the answer agrees with on it).
+        Someone with the final code and an AI tool can state what the code, its comments, tests and docs say; only
+        the author knows the rest of what the commit message records (HISTORY_ONLY_MIN_WORDS)."""
+        only, agreed = [], []
+        for it in items:
+            vocab = self.item_vocabulary(it) if it["source"].startswith("message of commit") else None
+            if vocab is None or len(beyond_code(it["text"], question, vocab)) < HISTORY_ONLY_MIN_WORDS:
+                continue
+            only.append(it["id"])
+            if it["id"] in matches and len(self.shared(it, answer, question) - vocab) >= HISTORY_ONLY_MIN_WORDS:
+                agreed.append(it["id"])
+        return only, agreed
+
     def judge(self, turn, question, q, answer):
         """The judgement of one answer. q: a planned question, or own_question() for the interviewer's own."""
         t0 = time.time()
         res = {"turn": turn, "question": question, "project": q.get("project"), "area": q["area"],
                "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
-               "flagged": [], "injection": None, "quote": None, "method": None, "record": []}
+               "flagged": [], "injection": None, "quote": None, "method": None, "record": [],
+               "history_only": [], "history_matches": []}
         kept, flagged, reason = split_answer(answer)
         res["flagged"], res["injection"] = flagged, reason
         items, header, code = self.material(q, question, kept)
@@ -591,6 +614,8 @@ class Judge:
             res.update(flags=flags, matches=matches, insists=insists, method=method)
             level, unconfirmed = level_of(flags, q["level"], res["history"], matches)
             res["level"], res["unconfirmed"] = level, unconfirmed
+            if res["history"]:
+                res["history_only"], res["history_matches"] = self.history_only(items, matches, question, kept)
             if not flags["on_topic"]:
                 res["status"] = "off_topic"
             elif level is None:

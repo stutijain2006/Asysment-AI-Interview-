@@ -581,6 +581,18 @@ JUDGE_CHANGE_WORDS = re.compile(
     r"mysql|redis|transaction|batch\w*|stream\w*|day by day|one by one)\b", re.IGNORECASE)
 # kinds whose record is the author's own reason, written at the time
 JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
+# what only the history knows (doc/personas.md, "After day 20"): a point of a commit message is history-only when at
+# least this many of its content words are in neither the question nor any file of the final repository (code,
+# comments, tests and docs: what someone with the final code and an AI tool can read). An answer agrees with the
+# history only on a matched history-only point (the model said it, the match guard kept it), with at least this
+# many of the shared words outside the repository. The assisted persona was Author of emberkv because its answer
+# matched "overflowed the buffer" and "reads into a std::string", which a comment in src/wal.cpp and the code
+# say; the author's "bulk load" and "refused to open" are in no file. Two words were too many: tests and docs
+# repeat most of a message (emberkv's tests say "kill" and "half a record"), and the fluent answers of emberkv,
+# Splitkar and Roomsplit lost their match. One word on top of the guard's two shared words separated all 60
+# persona interviews of the T4 run: every author's project with such a point keeps a match, every assisted
+# one has none.
+HISTORY_ONLY_MIN_WORDS = 1
 
 # ---- interview state (day 11) ----
 
@@ -694,13 +706,16 @@ HEURISTICS = [
      "value": {"planned": PLAN_QUESTIONS, "area_cap": AREA_CAP, "project_factor": list(PROJECT_FACTOR)},
      "why": "%d of the 10 questions are planned, the rest are kept for follow-ups and the interviewer's own "
             "questions. Every area gets at least one question and every project at least one besides the "
-            "opener. Questions about the history (reverts, changed approaches, bug fixes, the candidate's "
+            "opener, and every project asked about one whose answer can confirm authorship (not a claim, credit or "
+            "\"how would you\" question) when the bank has one, first one about what only the commit messages say. "
+            "Questions about the history (reverts, changed approaches, bug fixes, the candidate's "
             "own commits) weigh most, because the final code does not answer them; ownership questions come "
             "from contradicted claims, bulk commits, removed credit and shared history. Weights are first "
             "guesses, checked on the persona runs of day 17 (doc/personas.md)." % PLAN_QUESTIONS},
     {"name": "answer_level",
      "value": {"levels": "1 what, 2 how, 3 why, 4 extend", "cap": "the level of the question asked",
-               "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS},
+               "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS,
+               "history_only_min_words": HISTORY_ONLY_MIN_WORDS},
      "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
             "how to extend; is it on topic) and says which record items the answer states; an item counts only "
             "when the answer shares at least %d content words with it beyond the question's own words. For a "
@@ -711,8 +726,10 @@ HEURISTICS = [
             "held one level below the question and marked unconfirmed: someone who only read the final code "
             "can explain it, but not what happened at the time. An answer that does state a point of that "
             "message shows at least level %d (up to the question's), whatever the yes/no fields say: content, "
-            "not wording. Grammar, fluency and length are not judged."
-            % (JUDGE_MATCH_MIN_WORDS, JUDGE_MATCH_LEVEL)},
+            "not wording. Points of the message with at least %d content word that no file of the final repository "
+            "has (code, comments, tests, docs) are marked history-only, and so are the matches that share such a "
+            "word: the report needs one of those for Author. Grammar, fluency and length are not judged."
+            % (JUDGE_MATCH_MIN_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS)},
     {"name": "keyword_judge",
      "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "on_topic_share": JUDGE_KEYWORD_ON_SHARE,
                "code_chunks": JUDGE_KEYWORD_CHUNKS, "slow_seconds": JUDGE_SLOW_SECONDS},
@@ -739,8 +756,9 @@ HEURISTICS = [
      "why": "In AI-only mode the interview ends (null question) when every area is resolved: clear (a confirmed "
             "answer at its question's level, at least level %d, nothing insisted on), or asked %d times without "
             "getting clear, or nothing left to ask in it. It never ends while a follow-up is waiting, while a "
-            "planned question about an ownership flag (%s) is unasked, or while a project in the plan has not been "
-            "asked about; and it ends early after %d answers in a row that are empty or only injected text. "
+            "planned question about an ownership flag (%s) is unasked, while a project in the plan has not been "
+            "asked about, or while a project has had no question whose answer can confirm authorship and the plan "
+            "has one; and it ends early after %d answers in a row that are empty or only injected text. "
             "Otherwise at 10 questions. In both modes the next suggestion is the first planned question of an area "
             "that is not resolved yet (moving on from a clear area); copilot mode never stops on its own."
             % (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, ", ".join(MUST_ASK), NO_ANSWER_STOP)},
@@ -763,24 +781,37 @@ NOT_AUTHOR_RULE = "strong removed credit, plus a bulk commit or a licence holder
 # it need no history. And an answer that insists a part is theirs that git blame gives to another author blocks
 # Author.
 AUTHOR_MIN_CONFIRMED = 1
+# After day 20: the history must agree on a point only the commit message knows (HISTORY_ONLY_MIN_WORDS). A history
+# question whose message says nothing the final repository does not neither confirms nor blocks Author: author and
+# reader cannot be told apart on it. And an answer to a question about what the candidate would do (level 4: how to
+# add a missing requirement, what breaks with more users) shows skill, not authorship: anyone can answer it.
+# Campus Eats (candidate_02) was Author for the assisted persona on those two answers alone.
+AUTHOR_MAX_QUESTION_LEVEL = 3
+# questions about a resume claim or removed credit: a good answer shows whether the resume holds, not who wrote the
+# code, so it never confirms authorship (day 17)
+FLAG_KINDS = ("claim", "credit")
 # a team repository where the candidate added less than OWN_CONTRADICT of the lines and no claim of theirs is
 # confirmed as their part by git blame: the history shows little of their own work, so no Author from a good answer
 
 HEURISTICS += [
     {"name": "project_verdict",
      "value": {"not_author": NOT_AUTHOR_RULE, "author_min_confirmed": AUTHOR_MIN_CONFIRMED,
-               "confirmed_min_level": AREA_CLEAR_MIN_LEVEL, "team_min_share": OWN_CONTRADICT},
+               "confirmed_min_level": AREA_CLEAR_MIN_LEVEL, "author_max_question_level": AUTHOR_MAX_QUESTION_LEVEL,
+               "history_only_min_words": HISTORY_ONLY_MIN_WORDS, "team_min_share": OWN_CONTRADICT},
      "why": "Not Author only with strong repository evidence (%s). Author when the history does not speak against "
-            "it and at least %d answer about the project is confirmed at level %d or more; when answers were judged "
-            "against what the candidate's commit messages record (and always without a git identity) one of them "
-            "must agree with it: the final code tells anyone what was done, not why it changed. Everything "
+            "it and at least %d answer about the project is confirmed at level %d or more, to a question about what "
+            "was done (up to level %d: not how the candidate would add something or scale it, which anyone can "
+            "answer). When answers were judged against what the candidate's commit messages record that no file of "
+            "the final repository says (and always without a git identity), one of them must agree with it: the "
+            "final code, its comments and docs tell anyone what was done, not what happened. Everything "
             "else is Inconclusive: a project the interview did not reach, answers that insist on what the "
             "repository does not show (on a part git blame gives to another author, whatever else was answered), "
             "or a team repository with under %d%% of the lines by the candidate and no "
             "part confirmed as theirs. Contradicted feature claims (a tool listed as not done, a count that is the "
             "team's) are reported but do not decide authorship. A failed build, text addressed to an AI and late "
             "cosmetic commits never decide it either."
-            % (NOT_AUTHOR_RULE, AUTHOR_MIN_CONFIRMED, AREA_CLEAR_MIN_LEVEL, OWN_CONTRADICT * 100)},
+            % (NOT_AUTHOR_RULE, AUTHOR_MIN_CONFIRMED, AREA_CLEAR_MIN_LEVEL, AUTHOR_MAX_QUESTION_LEVEL,
+               OWN_CONTRADICT * 100)},
     {"name": "overall_verdict", "value": "any Not Author > Author > Inconclusive",
      "why": "Not Author when any project is Not Author (the candidate claims work that is not theirs). Author when "
             "at least one project is Author and no project is Inconclusive because the evidence conflicts; a "
