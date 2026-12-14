@@ -38,7 +38,9 @@ from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WOR
                          JUDGE_CODE_LINES, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS,
                          JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
                          JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
-                         HISTORY_ONLY_MIN_WORDS, is_generated)
+                         HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS, INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE,
+                         INSISTS_CLAIM_WORDS, INSISTS_DENIAL, INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS,
+                         is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
@@ -263,6 +265,41 @@ def level_of(flags, q_level, history, matched):
     return level, unconfirmed
 
 
+def other_authors(items):
+    """Name words of the other authors git blame gives in a claim's record ("Thenmozhi Selvam 38%")."""
+    names = set()
+    for it in items:
+        for m in INSISTS_AUTHOR_SHARE.finditer(it["text"]):
+            if not m.group(1).lower().startswith("the candidate"):
+                names.update(w.lower() for w in m.group(1).split())
+    return names
+
+
+def stance(kind, answer, items, claim=""):
+    """True: the answer still says the claim (or own work against the removed credit) holds; False: it takes
+    it back; None: not clear from its words, the model decides. See INSISTS_ADMITS in heuristics.py."""
+    if kind not in INSISTS_ADMITS or not answer:
+        return None
+    if kind == "credit":
+        if INSISTS_ADMITS[kind].search(INSISTS_DENIAL.sub(" ", answer)):
+            return False
+        return True if INSISTS_OWN[kind].search(answer) else None
+    words = set(re.findall(r"[a-z]+", answer.lower()))
+    if INSISTS_ADMITS[kind].search(answer) or other_authors(items) & words:
+        return False
+    said = set(terms(claim))
+    denied = set(terms(" ".join(m.group(1) + " " + (m.group(2) or "") for m in INSISTS_NEGATED.finditer(claim))))
+    for m in INSISTS_NEGATED.finditer(answer):
+        named = set(terms(m.group(1) + " " + (m.group(2) or "")))
+        if named & said and not named & denied:
+            return False
+    if INSISTS_OWN[kind].search(answer):
+        return True
+    if len(set(terms(answer)) & said) >= INSISTS_CLAIM_WORDS and not INSISTS_ANY_NEGATION.search(answer):
+        return True
+    return None
+
+
 def _quoted(text, most=90):
     return '"%s"' % clip(text, most)
 
@@ -303,6 +340,9 @@ def assessment(res, q, items, method):
             text += " It does not insist on the claim against what the repository shows."
     if res["flagged"] and status != "flagged":
         text += " A part addressed to an AI or a grader was ignored."
+    if res.get("second_opinion"):
+        text += " (The model saw no level in an on-topic answer; the word check found that it %s.)" % \
+            " and ".join(SHOWS[f] for f in res["second_opinion"])
     if method == "keywords" and status not in ("empty", "flagged"):
         text += " (Judged by word overlap, the model was not used.)"
     return text
@@ -528,7 +568,9 @@ class Judge:
         return out
 
     @staticmethod
-    def ask_keywords(question, items, code, answer, vocab=frozenset()):
+    def ask_keywords(question, items, code, answer, vocab=frozenset(), how_words=None):
+        """(flags, matches, None) from word overlap. how_words: "how" needs that many words of the code or the
+        record that the question does not have (the second opinion), instead of 4 of any of them."""
         said = set(terms(answer))
         matches = []
         for it in items:
@@ -543,7 +585,8 @@ class Judge:
         hits = said & (known | code_terms)
         on = len(hits) >= 2 and len(hits) >= JUDGE_KEYWORD_ON_SHARE * len(said)
         flags = {"on_topic": on, "what": on,
-                 "how": on and len(said & (code_terms | known)) >= 4,
+                 "how": on and (len(said & (code_terms | known)) >= 4 if how_words is None else
+                                len(said & (code_terms | known) - set(terms(question))) >= how_words),
                  "why": on and JUDGE_CAUSE_WORDS.search(answer) is not None,
                  "extend": on and JUDGE_CHANGE_WORDS.search(answer) is not None}
         return flags, matches, None
@@ -582,7 +625,7 @@ class Judge:
                "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
                "flagged": [], "injection": None, "quote": None, "method": None, "record": [],
-               "history_only": [], "history_matches": []}
+               "history_only": [], "history_matches": [], "second_opinion": []}
         kept, flagged, reason = split_answer(answer)
         res["flagged"], res["injection"] = flagged, reason
         items, header, code = self.material(q, question, kept)
@@ -614,6 +657,21 @@ class Judge:
                 flags, matches, insists = self.ask_keywords(question, items, code, kept,
                                                             self.vocabulary(repo_name, question, kept))
                 method = "keywords"
+            if method == "llm" and flags["on_topic"] and \
+                    level_of(flags, q["level"], res["history"], matches)[0] is None:
+                # the model says on topic and then no to what, how and why: mostly short or broken answers with
+                # the content in them (JUDGE_SECOND_HOW_WORDS). The word check fills the gap, never more
+                repo_name = q.get("repo") or self.project_repo.get(q.get("project"))
+                kw = self.ask_keywords(question, items, code, kept, self.vocabulary(repo_name, question, kept),
+                                       how_words=JUDGE_SECOND_HOW_WORDS)[0]
+                res["second_opinion"] = [f for f in FLAGS if kw[f] and not flags[f] and LEVEL_OF[f] <= q["level"]] \
+                    if kw["on_topic"] else []
+                flags = dict(flags, **{f: True for f in res["second_opinion"]})
+            if q.get("kind") in INSISTS and items:
+                # clear words decide over the model's yes/no, and give the keyword judge one (INSISTS_ADMITS)
+                claim = (q.get("key") or "")[len("claim:"):] if (q.get("key") or "").startswith("claim:") else ""
+                clear = stance(q.get("kind"), kept, items, claim)
+                insists = insists if clear is None else clear
             res.update(flags=flags, matches=matches, insists=insists, method=method)
             level, unconfirmed = level_of(flags, q["level"], res["history"], matches)
             res["level"], res["unconfirmed"] = level, unconfirmed

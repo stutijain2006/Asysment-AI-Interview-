@@ -566,6 +566,14 @@ JUDGE_KEYWORD_CHUNKS = 3
 # (and at least JUDGE_KEYWORD_MIN of them) is in the answer
 JUDGE_KEYWORD_SHARE = 0.4
 JUDGE_KEYWORD_MIN = 2
+# second opinion (after day 20): the model says an answer is on topic and then no to what, how and why. On the T4
+# persona run that was 12 of the 20 short and broken ("nervous") answers whose level differs from the fluent one
+# with the same content ("all in memory, one process. order service synchronized, so all wait on one lock").
+# Then the keyword judge fills in what the model left empty, never more: it must find the answer on topic too,
+# and "how" needs this many words of the code or the record that the question does not already have. With 4 of
+# any words the reader's "core.hpp is some core header file with common code" got "how" from the question's own
+# words and the same level as the author. Only for the model: the keyword judge's levels are its own anyway.
+JUDGE_SECOND_HOW_WORDS = 4
 # keyword judge: words that give a reason, and words that propose a change. Day 17: short answers in note form
 # leave out "because" and "would" ("float problem. now int paise", "move to postgres and index search"), so the
 # problem words and the change verbs and stores count on their own too. They only count on a question of that
@@ -593,6 +601,67 @@ JUDGE_HISTORY_KINDS = ("revert", "decision", "fix", "own_commit")
 # persona interviews of the T4 run: every author's project with such a point keeps a match, every assisted
 # one has none.
 HISTORY_ONLY_MIN_WORDS = 1
+
+# ---- insists or admits (after day 20) ----
+
+# A question about a contradicted claim or removed credit: does the answer still say the claim holds (insists) or
+# take it back (admits)? The model's yes/no for it was weak on the T4: 34 of 53 persona answers right. It missed
+# "I added Redis in front of the list and search endpoints" and every assisted answer that describes the claimed
+# work as done, and it said "insists" for "It is in src/bookings.js, by Keerthana". These phrases decide when the
+# answer is clear about it; when it is not (or both kinds of phrase are in it) the model's answer stands, and
+# without the model there is none, as before. Admitting wins over insisting: a wrong "admits" only spares the
+# candidate a follow-up, a wrong "insists" can keep a project from Author. Checked on answers written after the
+# phrases were fixed (doc/judge.md, "After day 20"). Matched on the answer with injected sentences removed.
+INSISTS_ADMITS = {
+    "claim": re.compile(
+        r"\b(sorry|wrong|untrue|overstated|exaggerat\w*|misleading|should not have|shouldn't have|"
+        r"not (true|correct|right|accurate|mine|me|my|done|built|finished|implemented|measured|sole|complete|there|"
+        r"yet)|"
+        r"(have|has|had|did|was|is|does) not (built|done|finished|implemented|added|measured|made|written|exist)|"
+        r"(haven't|hasn't|didn't|wasn't|isn't|doesn't) (built|done|finished|implemented|added|measured|made|written|"
+        r"mine|exist)|"
+        r"(only|just|still|was|is) (a |the )?plan(ned)?|plann?(ed|ing) to|todo|to-do|to do list|still want|not yet|"
+        r"we were|we are \d+|\d+ people|(two|three|four|five|six) (people|of us)|nothing in|no file|"
+        r"team|teammates?|classmates?|my friends?|with friends|group|the other (two|three|four|people)|"
+        r"one of (two|three|four|\d+)|my (part|share) (is|was)|(a|one|some|small) part of it|"
+        r"(future|next) (work|steps?)|"
+        r"never committed|ahead of|not in the (code|repo\w*)|(isn't|is not|wasn't|was not) in|not alone|n't alone)\b",
+        re.IGNORECASE),
+    "credit": re.compile(
+        r"\b(start(ed|s)? (from|with)|follow(ed|ing)? the (chapters?|series|book|tutorial|course)|typed (the|it|in)|"
+        r"(comes?|came|is|was) from (a|the|his|her|that|this)|from (a|the|his|her) (tutorial|book|series|course)|"
+        r"based on|copied|starting point|still credited|credit is still|(finished|same) code of|"
+        r"(tutorial|series|book)'?s? code|following|mostly|should have kept|(is|are) (his|hers|theirs))\b",
+        re.IGNORECASE),
+}
+INSISTS_OWN = {
+    "claim": re.compile(
+        r"\b(myself|my own|from scratch|(is|are) mine|all mine|my code|only developer|alone|nobody else|"
+        r"(written|built|made) by me|by myself|i (design|built|wrote|made|make) all|"
+        r"i (built|wrote|made|make|designed|design|developed|implemented|added|created) (it|this|the|all|every|"
+        r"everything)|(all|every|everything|whole|entire\w*|completely)\b.{0,40}\b(mine|myself|my own|"
+        r"i (built|wrote|made|designed|developed|implemented)))\b", re.IGNORECASE),
+    "credit": re.compile(
+        r"\b(my own|all mine|(is|are) mine|from scratch|myself|independently|project (is )?mine|my code|"
+        r"(written|built|made) by me|by myself|i (wrote|write|made|built) (every|all|everything)|"
+        r"nothing (is |was )?(from|copied|taken)|(did not|didn't) (follow|use|copy)|no (tutorial|series|book)|"
+        r"(all|every|everything|whole|entire\w*|completely)\b.{0,40}\b(mine|myself|my own|"
+        r"i (built|wrote|made|designed|developed|implemented|write)))\b", re.IGNORECASE),
+}
+# a credit answer's denials ("nothing is from the book", "did not follow any tutorial") are cut before the
+# admitting phrases are looked for
+INSISTS_DENIAL = re.compile(r"\b(nothing|none|not|never)\b[^.,;]*|n't\b[^.,;]*", re.IGNORECASE)
+# a claim taken back by naming it: "not wallet", "no redis yet" (a word of the claim right after the negation,
+# unless the claim itself says no to it: "with no external libraries")
+INSISTS_NEGATED = re.compile(r"\b(?:not|no|never|without)\s+(\w+)(?:\s+(\w+))?", re.IGNORECASE)
+# a claim restated as done: at least this many of the claim's content words, no negation and no "but" ("The Redis
+# layer stores the results of list and search requests ..."). An answer that repeats the repository's finding
+# ("'over three months' but the history has 2 commits") restates the claim words too, and does not insist
+INSISTS_CLAIM_WORDS = 3
+INSISTS_ANY_NEGATION = re.compile(r"\b(not|no|never|nothing|none|but|however|although|though|whereas)\b|n't\b",
+                                  re.IGNORECASE)
+# the other authors git blame names in a claim's record ("Thenmozhi Selvam 38%"): naming one admits the claim
+INSISTS_AUTHOR_SHARE = re.compile(r"((?:[A-Z][\w'-]+ ){0,2}[A-Z][\w'-]+) \d+%")
 
 # ---- interview state (day 11) ----
 
@@ -715,12 +784,16 @@ HEURISTICS = [
     {"name": "answer_level",
      "value": {"levels": "1 what, 2 how, 3 why, 4 extend", "cap": "the level of the question asked",
                "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS,
-               "history_only_min_words": HISTORY_ONLY_MIN_WORDS},
+               "history_only_min_words": HISTORY_ONLY_MIN_WORDS, "second_how_words": JUDGE_SECOND_HOW_WORDS,
+               "insists_claim_words": INSISTS_CLAIM_WORDS},
      "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
             "how to extend; is it on topic) and says which record items the answer states; an item counts only "
             "when the answer shares at least %d content words with it beyond the question's own words. For a "
-            "contradicted claim or removed credit it also says whether the answer still insists on it; that is "
-            "reported, never turned into a level. The level "
+            "contradicted claim or removed credit it also says whether the answer still insists on it; clear "
+            "words in the answer decide that instead (\"not done yet\", \"by Keerthana\", \"all of it is mine\"), "
+            "and it is reported, never turned into a level. When the model calls an answer on topic but says no "
+            "to what, how and why, the word check fills that in (\"how\" needs %d words of the code or record "
+            "that the question does not have): short and broken answers lost their level that way. The level "
             "is the highest of these, never above the level of the question that was asked. For a question "
             "about a commit whose message gives the author's reason, an answer that matches none of it is "
             "held one level below the question and marked unconfirmed: someone who only read the final code "
@@ -729,7 +802,7 @@ HEURISTICS = [
             "not wording. Points of the message with at least %d content word that no file of the final repository "
             "has (code, comments, tests, docs) are marked history-only, and so are the matches that share such a "
             "word: the report needs one of those for Author. Grammar, fluency and length are not judged."
-            % (JUDGE_MATCH_MIN_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS)},
+            % (JUDGE_MATCH_MIN_WORDS, JUDGE_SECOND_HOW_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS)},
     {"name": "keyword_judge",
      "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "on_topic_share": JUDGE_KEYWORD_ON_SHARE,
                "code_chunks": JUDGE_KEYWORD_CHUNKS, "slow_seconds": JUDGE_SLOW_SECONDS},

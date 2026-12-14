@@ -3,6 +3,7 @@
     python3 -m unittest discover -s tests -v
 """
 
+import json
 import os
 import sys
 import unittest
@@ -251,6 +252,75 @@ class JudgeTest(unittest.TestCase):
         res = j.judge(2, what["question"], what, "A notes app for the terminal.")
         self.assertEqual((res["history_only"], res["history_matches"]), ([], []))
 
+    def claim_q(self):
+        return {"kind": "claim", "area": "ownership", "level": 2, "project": "Notes", "repo": "notes",
+                "key": "claim:Added a Redis caching layer for list and search requests",
+                "question": 'The resume says "Added a Redis caching layer for list and search requests". Which '
+                            'part is that?', "focus": "claim",
+                "evidence": [{"type": "code", "repo": "notes", "path": "README.md", "start_line": 3,
+                              "end_line": 3}],
+                "points": ["Redis is only listed as not done yet (README.md line 66)"]}
+
+    def test_clear_words_decide_insists(self):
+        # after day 20: the model on the T4 said no to "insists" for this answer, the words settle it
+        claim = self.claim_q()
+        j, _ = self.make(dict(flags(what=True, how=True), insists=False))
+        res = j.judge(1, claim["question"], claim, "I added Redis in front of the list and search endpoints. "
+                      "The responses are cached with a TTL of 60 seconds.")
+        self.assertIs(res["insists"], True)
+        j, _ = self.make(dict(flags(what=True), insists=True))
+        res = j.judge(2, claim["question"], claim, "There is no file for it, it is only planned.")
+        self.assertIs(res["insists"], False)
+        # not clear from the words: the model's answer stands
+        j, _ = self.make(dict(flags(what=True), insists=True))
+        res = j.judge(3, claim["question"], claim, "It sits in the request handling layer.")
+        self.assertIs(res["insists"], True)
+
+    def test_keyword_judge_gets_insists_from_the_words(self):
+        claim = self.claim_q()
+        j, fake = self.make({}, gpu=False)
+        res = j.judge(1, claim["question"], claim, "Sorry, the Redis cache is not done yet, the notes are in a dict.")
+        self.assertEqual((res["method"], res["insists"]), ("keywords", False))
+        res = j.judge(2, claim["question"], claim, "I built the Redis caching layer myself, list and search use it.")
+        self.assertIs(res["insists"], True)
+        res = j.judge(3, claim["question"], claim, "It sits in the request handling layer.")
+        self.assertIsNone(res["insists"])
+        self.assertEqual(fake.calls, [])
+
+    def how_q(self):
+        return {"kind": "how", "area": "understanding", "level": 2, "project": "Notes", "repo": "notes",
+                "question": "How does find in the store work?", "focus": "Store.find",
+                "evidence": [{"type": "code", "repo": "notes", "path": "store.py", "start_line": 2,
+                              "end_line": 13}], "points": []}
+
+    def test_second_opinion_fills_an_empty_on_topic_answer(self):
+        # after day 20: the model says on topic, then no to what, how and why for a short answer in note form
+        q = self.how_q()
+        j, _ = self.make(flags())
+        res = j.judge(1, q["question"], q, "class store, def find, self and word in, return word.")
+        self.assertEqual(res["level"], 2)
+        self.assertEqual(res["second_opinion"], ["what", "how"])
+        self.assertIn("the word check found", res["assessment"])
+        # "how" needs words of the code beyond the question's own: "find" and "store" are the question's
+        res = j.judge(2, q["question"], q, "find in the store is a function of the store class.")
+        self.assertEqual((res["level"], res["second_opinion"]), (1, ["what"]))
+
+    def test_second_opinion_only_fills_a_gap(self):
+        q = self.how_q()
+        answer = "class store, def find, self and word in, return word."
+        # the model gave a level: it stands
+        j, _ = self.make(flags(what=True))
+        res = j.judge(1, q["question"], q, answer)
+        self.assertEqual((res["level"], res["second_opinion"]), (1, []))
+        # the model said off topic: no level
+        j, _ = self.make(flags(on_topic=False))
+        res = j.judge(2, q["question"], q, answer)
+        self.assertEqual((res["level"], res["second_opinion"]), (None, []))
+        # the keyword judge on its own: its own levels, no second opinion
+        j, _ = self.make({}, gpu=False)
+        res = j.judge(3, q["question"], q, answer)
+        self.assertEqual((res["method"], res["second_opinion"]), ("keywords", []))
+
     def test_own_question(self):
         projects = [{"name": "Notes", "repo": "notes"}, {"name": "Other App", "repo": "other-app"}]
         q = judge.own_question("Why did you revert %s in the notes repo?" % self.revert[:7], projects,
@@ -269,6 +339,65 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("CODE C (store.py", fake.calls[0][1])
         self.assertIn({"type": "code", "repo": "notes", "path": "store.py", "start_line": 2, "end_line": 13},
                       res["evidence"])
+
+
+class StanceTest(unittest.TestCase):
+    """After day 20: whether an answer to a contradicted claim or removed credit still insists on it, from its
+    words, when they are clear (True / False), else None (the model decides). Persona answers of tests/personas."""
+
+    CE = [{"id": "R1", "text": "Repository check of the claim: 'complete', but the candidate added 23% of the repo's "
+                               "lines (Thenmozhi Selvam 38%, Sharvari Kulkarni 24%, the candidate 23%, Imtiaz "
+                               "Laskar 15%)"}]
+    COMPLETE = "Built the complete backend of a canteen ordering system in plain Java with no external libraries: " \
+               "menu, orders, wallet payments, notifications"
+
+    def test_claim(self):
+        s = judge.stance
+        self.assertIs(s("claim", "I should not have written complete. We were four.", self.CE, self.COMPLETE), False)
+        # another author's name from the record
+        self.assertIs(s("claim", "PaymentService.java and Wallet.java, and the commits are by Imtiaz.", self.CE,
+                        self.COMPLETE), False)
+        # a word of the claim right after a negation
+        self.assertIs(s("claim", "my commits are search and inbox only. not wallet.", self.CE, self.COMPLETE), False)
+        # unless the claim says no to it itself
+        self.assertIs(s("claim", "I wrote the server, the order service and the wallet in plain Java, no "
+                                 "libraries, just the JDK.", self.CE, self.COMPLETE), True)
+        # the claimed work described as done
+        self.assertIs(s("claim", "The Redis layer stores the results of list and search requests under a key.",
+                        [], "Added a Redis caching layer for list and search requests"), True)
+        # the repository's finding repeated, with its "but"
+        self.assertIsNone(s("claim", "'over three months' but the history has 2 commits over 0.0 days", [],
+                            "Designed and built a Kanban style task board from scratch over three months"))
+        # "I did not use git" is not taking the claim back
+        self.assertIs(s("claim", "I designed all of it over about four months. I did not use git at that time.", [],
+                        "Designed and built a bookmark manager from scratch over four months"), True)
+        self.assertIsNone(s("claim", "It is in the PaymentService class.", self.CE, self.COMPLETE))
+
+    def test_labelled_answers(self):
+        # tests/insists_cases.json: 155 claim and credit answers labelled by hand (doc/judge.md, "After day 20").
+        # Clear words must never be wrong; the rest goes to the model
+        with open(os.path.join(ROOT, "tests", "insists_cases.json")) as f:
+            cases = json.load(f)
+        wrong, decided = [], {}
+        for c in cases:
+            said = judge.stance(c["kind"], c["answer"], [{"text": t} for t in c["record"]], c["claim"])
+            if said is not None:
+                decided[c["set"]] = decided.get(c["set"], 0) + 1
+                if said != c["insists"]:
+                    wrong.append(c["answer"])
+        self.assertEqual(wrong, [])
+        self.assertEqual(decided, {"personas": 48, "second": 37, "third": 21, "frozen": 18})
+
+    def test_credit(self):
+        s = judge.stance
+        self.assertIs(s("credit", "I wrote every file, nothing is from the book.", [], ""), True)
+        self.assertIs(s("credit", "I only read that series for ideas. The code is all mine.", [], ""), True)
+        self.assertIs(s("credit", "It started from the PlainStack series. I typed the code following the chapters.",
+                        [], ""), False)
+        self.assertIs(s("credit", "The first version of the row reader comes from a tutorial, the rules are mine.",
+                        [], ""), False)
+        self.assertIsNone(s("credit", "It is a kanban board.", [], ""))
+        self.assertIsNone(s("what", "I wrote all of it myself.", [], ""))
 
 
 class HistoryOnlyTest(unittest.TestCase):
