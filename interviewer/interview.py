@@ -19,6 +19,7 @@ last question of an area that has not been asked yet. No LLM anywhere here.
 import re
 
 from . import judge
+from .planner import confirms
 from .heuristics import (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, FOLLOW_UP_MAX, JUDGE_HISTORY_KINDS, MUST_ASK,
                          NO_ANSWER_STOP)
 
@@ -157,6 +158,13 @@ class Interview:
     def asked_areas(self):
         return {t["plan"]["area"] for t in self.turns}
 
+    def unconfirmable(self, x):
+        """True for a planned question whose answer can confirm authorship, about a project no such question was
+        asked about yet: without it the project can only be Inconclusive, or Author on answers anyone can give
+        (Campus Eats of candidate_02: the own commit question was skipped once ownership had two claim answers)."""
+        return bool(x["project"]) and confirms(x) and not any(
+            t["plan"].get("project") == x["project"] and confirms(t["plan"]) for t in self.turns)
+
     def clear_areas(self):
         """Areas with a confirmed answer at its question's level (and at least AREA_CLEAR_MIN_LEVEL), and nothing
         insisted on."""
@@ -179,7 +187,8 @@ class Interview:
             asked = self.asked_areas()
 
             def droppable(x):
-                if x is self.pending:
+                if x is self.pending or (self.unconfirmable(x) and not any(
+                        y is not x and y["project"] == x["project"] and self.unconfirmable(y) for y in q)):
                     return False
                 return x["area"] in asked or any(y is not x and y["area"] == x["area"] for y in q)
             cands = [x for x in q if droppable(x)] or [x for x in q if x is not self.pending] or q
@@ -212,7 +221,7 @@ class Interview:
         if self.pending is not None:
             return None
         queue = self.queue()
-        if any(x["kind"] in MUST_ASK for x in queue):
+        if any(x["kind"] in MUST_ASK or self.unconfirmable(x) for x in queue):
             return None
         asked = {t["plan"].get("project") for t in self.turns}
         if any(x["project"] and x["project"] not in asked for x in queue):
@@ -237,7 +246,7 @@ class Interview:
         res = self.resolved() if self.turns else {}
         asked = {t["plan"].get("project") for t in self.turns}
         need = [x for x in q if x is self.pending or x["area"] not in res or x["kind"] in MUST_ASK
-                or (x["project"] and x["project"] not in asked)]
+                or (x["project"] and x["project"] not in asked) or self.unconfirmable(x)]
         self.suggested = (need or q or [None])[0]
         return self.suggested
 

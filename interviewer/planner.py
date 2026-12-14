@@ -17,11 +17,12 @@ commits are never asked about as if the candidate made them.
 import re
 
 from . import gitrepo, injection, late
-from .claims import _is_test_path, ev_code, ev_commit
+from .claims import _is_test_path, beyond_code, ev_code, ev_commit
 from .factsheet import NOT_CODE
 from .forensics import language
-from .heuristics import (AREA_CAP, DECISION_SUBJECT, FIT_NOT_ADDABLE, HOW_MIN_LINES, KIND_CAP, KIND_WEIGHT,
-                         PLAN_QUESTIONS, POINTS_BONUS, PROJECT_FACTOR, SAME_KIND_FACTOR, is_generated)
+from .heuristics import (AREA_CAP, AREA_CLEAR_MIN_LEVEL, AUTHOR_MAX_QUESTION_LEVEL, DECISION_SUBJECT, FIT_NOT_ADDABLE,
+                         FLAG_KINDS, HISTORY_ONLY_MIN_WORDS, HOW_MIN_LINES, JUDGE_HISTORY_KINDS, KIND_CAP, KIND_WEIGHT,
+                         MUST_ASK, PLAN_QUESTIONS, POINTS_BONUS, PROJECT_FACTOR, SAME_KIND_FACTOR, is_generated)
 from .relevance import status
 
 AREAS = ("ownership", "understanding", "design_reasoning", "job_fit")
@@ -187,19 +188,57 @@ def history_questions(p, hist):
             [ev_commit(hist.name, r["commit"])], [r["body"]], key="decision:" + r["commit"]))
 
     used = fixes | reverted | {r["commit"] for r in decisions}
-    rest = [r for r in own.values() if r["commit"] not in used and not r["bulk"] and r["code_files"]]
+    rest = sorted((r for r in own.values() if r["commit"] not in used and not r["bulk"] and r["code_files"]),
+                  key=lambda r: (-r["added"], r["time"], r["commit"]))
     if rest:
-        r = sorted(rest, key=lambda r: (-r["added"], r["time"], r["commit"]))[0]
-        files = ", ".join(p for _, p in r["code_files"][:2])
-        out.append(question(
-            "own_commit", name,
-            'In %s, your commit %s "%s" changed %s. What was the hardest part of it, and what did you try '
-            'that did not work?' % (name, short(r["commit"]), clip(r["subject"], 70), files),
-            'the hard part of %s "%s"' % (short(r["commit"]), clip(r["subject"], 60)),
-            [ev_commit(hist.name, r["commit"])] + [ev_code(hist.name, path, 1, 1)
-                                                   for _, path in r["code_files"][:1] if path in p["repo_obj"].text],
-            [r["body"]], key="own_commit:" + r["commit"]))
+        out.append(own_commit_question(p, hist, rest[0]))
+        # the largest commit's message may say nothing the final repository does not (or nothing at all). Then the
+        # one whose message says most that no file does is kept as a spare: the plan takes it only for a project
+        # that has no other question whose answer can confirm authorship (plan, step 5; Campus Eats of candidate_02)
+        vocab = p["repo_obj"].vocabulary()
+        if not history_only(out[-1], vocab):
+            spare = [(len(history_words(q, vocab)), -i, q) for i, q in
+                     enumerate(own_commit_question(p, hist, r) for r in rest[1:])]
+            spare = [x for x in spare if x[0] >= HISTORY_ONLY_MIN_WORDS]
+            if spare:
+                q = max(spare, key=lambda x: x[:2])[2]
+                q["spare"] = True
+                out.append(q)
+    for q in out:
+        q["history_only"] = history_only(q, p["repo_obj"].vocabulary())
     return out
+
+
+def own_commit_question(p, hist, r):
+    files = ", ".join(path for _, path in r["code_files"][:2])
+    return question(
+        "own_commit", p["name"],
+        'In %s, your commit %s "%s" changed %s. What was the hardest part of it, and what did you try '
+        'that did not work?' % (p["name"], short(r["commit"]), clip(r["subject"], 70), files),
+        'the hard part of %s "%s"' % (short(r["commit"]), clip(r["subject"], 60)),
+        [ev_commit(hist.name, r["commit"])] + [ev_code(hist.name, path, 1, 1)
+                                               for _, path in r["code_files"][:1] if path in p["repo_obj"].text],
+        [r["body"]], key="own_commit:" + r["commit"])
+
+
+def history_words(q, vocabulary):
+    """Words of the commit message behind a history question that neither the question nor any file of the final
+    repository has."""
+    if q["kind"] not in JUDGE_HISTORY_KINDS:
+        return set()
+    return beyond_code(" ".join(q["points"]), q["question"], vocabulary)
+
+
+def history_only(q, vocabulary):
+    """True when the commit message says something the final repository does not: only then can an answer show
+    what only the author knows (judge.history_only)."""
+    return len(history_words(q, vocabulary)) >= HISTORY_ONLY_MIN_WORDS
+
+
+def confirms(q):
+    """True when a good answer to the question can confirm authorship (report.project_verdict): level 2 or more, not
+    about what the candidate would do (level 4), not about a resume claim or removed credit."""
+    return AREA_CLEAR_MIN_LEVEL <= q["level"] <= AUTHOR_MAX_QUESTION_LEVEL and q["kind"] not in FLAG_KINDS
 
 
 def how_question(p, index, hist):
@@ -436,8 +475,8 @@ def plan(projects, index, job):
     area_n = dict.fromkeys(AREAS, 0)
     kind_n = {}
 
-    def fits(q, strict=True):
-        if q in picked:
+    def fits(q, strict=True, spare=False):
+        if q in picked or (q.get("spare") and not spare):
             return False
         same = [x for x in picked if x["project"] == q["project"] and x["key"] == q["key"]]
         if same:
@@ -480,6 +519,33 @@ def plan(projects, index, job):
         if not left:
             break
         take(min(left, key=lambda q: (-worth(q), q["order"])))
+
+    # 5. every project asked about gets a question whose answer can confirm authorship, when the bank has one: first
+    #    one about what only the commit messages say. It takes the place of the lowest-weight question that is not
+    #    the opener, not an ownership flag (MUST_ASK), not the last of its area or of its project, and not the last
+    #    that can confirm its project. Campus Eats (candidate_02) got only claim and "how would you" questions, which
+    #    never confirm it, and was Author on answers anyone could give (doc/personas.md, "After day 20").
+    for p in projects:
+        about = [x for x in picked if x["project"] == p["name"]]
+        if not about or any(confirms(x) for x in about):
+            continue
+        mine = [q for q in ranked if q["project"] == p["name"] and confirms(q) and fits(q, strict=False, spare=True)]
+        best = next((q for q in mine if q.get("history_only")), None) or next(iter(mine), None)
+        if best is None:
+            continue
+        if len(picked) >= PLAN_QUESTIONS:
+            def removable(x):
+                if x is opener or x["kind"] in MUST_ASK or sum(1 for y in picked if y["area"] == x["area"]) < 2 \
+                        or sum(1 for y in picked if y["project"] == x["project"]) < 2:
+                    return False
+                return not confirms(x) or sum(1 for y in picked if y["project"] == x["project"] and confirms(y)) > 1
+            out = sorted((x for x in picked if removable(x)), key=lambda x: (x["weight"], [-k for k in x["order"]]))
+            if not out:
+                continue
+            picked.remove(out[0])
+            area_n[out[0]["area"]] -= 1
+            kind_n[out[0]["kind"]] -= 1
+        take(best)
 
     # interview order: the opener, then by level (what, how, why, extend), then by weight
     first = [opener] if opener in picked else []

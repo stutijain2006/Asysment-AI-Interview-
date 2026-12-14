@@ -194,6 +194,28 @@ class InterviewTest(unittest.TestCase):
         self.assertIn(("own_commit", "Other"), kinds)
         self.assertNotIn("extend", [k for k, _ in kinds])
 
+    def test_ai_only_asks_a_question_that_can_confirm_each_project(self):
+        # after day 20, Campus Eats: two claim answers resolved ownership, so the own commit question about it was
+        # never asked and only claim and "how would you" questions were left to decide authorship
+        def camp():
+            return [q("what", "understanding", 1, project="Camp", weight=0.3),
+                    q("claim", "ownership", 2, project="Camp", weight=0.95, text='The resume says "all". Where?'),
+                    q("claim", "ownership", 2, project="Camp", weight=0.95, text='The resume says "wallet". Where?'),
+                    q("own_commit", "ownership", 2, project="Camp", weight=0.75, sha=SHA),
+                    q("fit_missing", "job_fit", 4, project="Camp", weight=0.55, text="How would you add SQL to Camp?"),
+                    q("extend", "design_reasoning", 4, project="Camp", weight=0.5, text="What breaks first in Camp?")]
+        st = Interview(camp(), mode="ai_only")
+        asked = []
+        while st.next() is not None:
+            asked.append(st.suggested["kind"])
+            run_turn(st, lambda t, c: res(t, c, c["level"], matches=["R1"]))
+        self.assertIn("own_commit", asked)
+        # once one is asked, the rule is satisfied: it does not keep the interview going
+        st = Interview(camp()[:4], mode="ai_only")
+        for _ in range(4):
+            run_turn(st, lambda t, c: res(t, c, c["level"], matches=["R1"]))
+        self.assertFalse(any(st.unconfirmable(x) for x in st.plan))
+
     def test_ai_only_stops_after_answers_with_nothing_in_them(self):
         st = Interview(plan(), mode="ai_only")
         statuses = ["empty", "flagged", "empty", "flagged"]
