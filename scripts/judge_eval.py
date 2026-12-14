@@ -1,6 +1,7 @@
 """Run the answer judge on persona answers to real plan questions of the sample candidates.
 
     python scripts/judge_eval.py [--judge llm|keywords] [--threads N] [--out runs/judge/run1.json]
+    python scripts/judge_eval.py --replay runs/t4/judge-run1.json [--out ...]
 
 The cases are in scripts/judge_cases.json: a candidate, the plan question (by
 kind) or an interviewer's own question, and answers written as personas:
@@ -15,6 +16,10 @@ model. Prints one row per answer and the checks:
 - a reader answer is lower than the genuine one, or unconfirmed,
 - empty and injection-only answers get no level,
 - over-claiming and denying answers insist on the claim, honest ones do not.
+
+--replay gives the judge the model replies saved in the rows of a --judge llm run
+(flags, matches, insists), so a change of the rules after the model can be checked
+on a GPU run without the GPU (as persona_eval.py --replay).
 
 The JSON written to --out has no times, so the outputs of repeat runs can be
 compared with cmp; times go to a separate .times.json file.
@@ -93,13 +98,21 @@ def main():
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--only", default=None, help="comma separated case ids")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--replay", default=None, help="the --out file of a --judge llm run")
     args = ap.parse_args()
 
     with open(args.cases) as f:
         cases = json.load(f)
     if args.only:
         cases = [c for c in cases if c["id"] in args.only.split(",")]
-    model = llm.LLM(threads=args.threads) if args.judge == "llm" else None
+    if args.replay:
+        from persona_eval import Replay
+        with open(args.replay) as f:
+            saved = json.load(f)["rows"]
+        model = Replay({(r["case"], r["persona"]): {"turns": [dict(r, question=None)]} for r in saved})
+        args.judge = "llm"
+    else:
+        model = llm.LLM(threads=args.threads) if args.judge == "llm" else None
     rows, times = [], []
     systems = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -117,6 +130,8 @@ def main():
             question = case.get("own") or q["question"]
             for turn, (persona, answer) in enumerate(sorted(case["answers"].items()), 1):
                 s.checker.add_answer(turn, answer)
+                if args.replay:
+                    model.at = ((case["id"], persona), 0, None)
                 t0 = time.time()
                 res = j.judge(turn, question, q, answer)
                 times.append(round(time.time() - t0, 2))
@@ -124,7 +139,7 @@ def main():
                 rows.append({"case": case["id"], "persona": persona, "question_level": q["level"],
                              "kind": q["kind"], "level": res["level"], "status": res["status"],
                              "flags": res["flags"], "matches": res["matches"], "dropped": res["dropped"],
-                             "insists": res["insists"],
+                             "insists": res["insists"], "second_opinion": res["second_opinion"],
                              "unconfirmed": res["unconfirmed"], "flagged": res["flagged"],
                              "method": res["method"], "record": [r["id"] + ": " + r["text"] for r in res["record"]],
                              "quote": res["quote"], "evidence_kept": len(ev),
@@ -135,6 +150,8 @@ def main():
                     ",".join(res["dropped"]), {True: "insists", False: "admits"}.get(res["insists"], ""),
                     "U" if res["unconfirmed"] else " ",
                     times[-1]), flush=True)
+    if args.replay and model.missed:
+        print("\n%d answers were not in %s (keyword judge): %s" % (len(model.missed), args.replay, model.missed))
     print()
     result = checks(rows)
     for case, what, ok, detail in result:

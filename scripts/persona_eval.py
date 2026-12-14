@@ -85,24 +85,32 @@ def answer_for(rows, q, question, persona, n):
 
 
 class Replay:
-    """A stand-in for the model that gives the judge the reply saved for this turn by a --judge llm run."""
+    """A stand-in for the model that gives the judge the reply saved for this turn by a --judge llm run. A turn
+    that moved (a follow-up more or less before it) is found by its question and answer: the model's reply
+    depends only on the prompt, and the prompt on those (and the record they pick)."""
 
     def __init__(self, results):
         self.results = results
-        self.at = None          # (interview key, turn index, question asked)
+        self.at = None          # (interview key, turn index, question asked, answer given)
         self.missed = []        # (interview key, turn, question) that were not in the saved run
 
     def chat(self, system, user, max_tokens=None, schema=None):
-        key, n, question = self.at
+        key, n, question, answer = (tuple(self.at) + (None,))[:4]
         turns = (self.results.get(key) or {}).get("turns") or []
-        if n >= len(turns) or turns[n]["question"] != question:
+        same = [t for t in turns if t["question"] == question and (answer is None or t.get("answer") == answer)]
+        if n < len(turns) and turns[n] in same:
+            t = turns[n]
+        elif same:
+            t = same[0]
+        else:
             self.missed.append((key, n + 1, question))
             raise ValueError("turn %d of %s is not in the saved run" % (n + 1, key))
-        t = turns[n]
-        out = {f: bool(t["flags"].get(f)) for f in ("on_topic", "what", "how", "why", "extend")}
+        # the flags the word check filled in (second opinion) were not the model's
+        out = {f: bool(t["flags"].get(f)) and f not in t.get("second_opinion", [])
+               for f in ("on_topic", "what", "how", "why", "extend")}
         for rid in (schema or {}).get("properties", {}):
             if re.fullmatch(r"R\d+", rid):
-                out[rid] = "said" if rid in t["matches"] else "not said"
+                out[rid] = "said" if rid in t["matches"] + t.get("dropped", []) else "not said"
         if t["insists"] is not None:
             out["insists"] = t["insists"]
         return out
@@ -128,7 +136,7 @@ def interview(name, persona, rows, tmp, model=None, key=None):
             else sug["question"]
         text, exact = answer_for(rows, q, planned, persona, n)
         if isinstance(model, Replay):
-            model.at = (key, n, sug["question"])
+            model.at = (key, n, sug["question"], text)
         if not exact:
             missing.append(sug["question"])
         t0 = time.time()
@@ -141,6 +149,7 @@ def interview(name, persona, rows, tmp, model=None, key=None):
                       "history": r["history"], "history_only": r.get("history_only", []),
                       "history_matches": r.get("history_matches", []), "method": r["method"],
                       "follow_up": bool(q.get("follow_up_of")), "flags": r["flags"],
+                      "second_opinion": r.get("second_opinion", []),
                       "question": sug["question"], "answer": text})
     rep = system.report()
     return {"turns": turns, "verdict": rep["verdict"], "levels": levels(rep), "missing": missing,

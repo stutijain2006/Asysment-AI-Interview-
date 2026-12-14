@@ -33,6 +33,7 @@ How to run the checks:
 | --- | --- |
 | unit tests | `.venv/bin/python -m unittest discover -s tests` (`INTERVIEWER_MODEL_TESTS=1` adds the model test) |
 | judge | `python3 scripts/judge_eval.py --judge keywords` (or `llm`) |
+| judge, saved GPU replies | `python3 scripts/judge_eval.py --replay runs/t4/judge-run1.json` |
 | personas | `python3 scripts/persona_eval.py --judge keywords` (or `llm`, best on a GPU) |
 | personas, saved GPU replies | `python3 scripts/persona_eval.py --replay runs/t4/personas.json` (rule changes without a GPU) |
 | own candidates | `python3 scripts/own_eval.py` |
