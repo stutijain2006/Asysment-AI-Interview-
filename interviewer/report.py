@@ -20,7 +20,8 @@ checks all evidence again before the report is returned.
 import re
 
 from . import gitrepo, relevance
-from .heuristics import (ANSWER_INJECTION, AREA_CLEAR_MIN_LEVEL, AUTHOR_MIN_CONFIRMED, BULK_MIN_LINES,
+from .heuristics import (ANSWER_INJECTION, AREA_CLEAR_MIN_LEVEL, AUTHOR_MAX_QUESTION_LEVEL, AUTHOR_MIN_CONFIRMED,
+                         BULK_MIN_LINES, FLAG_KINDS,
                          BULK_MIN_SHARE, COMMITTED_LATE_DAYS, FOLLOW_UP_MAX, HEURISTICS, JUDGE_HISTORY_KINDS,
                          JUDGE_SLOW_SECONDS, LATE_GAP_DAYS, LATE_TAIL_MAX_SHARE, NOT_AUTHOR_RULE, OWN_CONTRADICT,
                          OWN_SUPPORT, RELEVANCE_LEVELS)
@@ -29,8 +30,6 @@ SKILL_AREAS = ("ownership", "understanding", "design_reasoning")
 LEVEL_WORDS = {1: "what it does", 2: "how it works", 3: "why it was done", 4: "how to extend it"}
 # claim checks that are about who did the work; the others are about features, counts and dates
 OWNERSHIP_CHECKS = ("ownership", "scope", "credit", "fix")
-# questions about a resume claim or removed credit: their answers never confirm authorship
-FLAG_KINDS = ("claim", "credit")
 # questions about particular code or history: an answer to one can show a JD requirement that code shows. The
 # opener ("what does it do") and the general extend question name no particular code.
 CODE_KINDS = ("how", "fix", "decision", "revert", "own_commit", "missing_file", "build_error", "fit_shown", "own")
@@ -151,6 +150,12 @@ def history_confirmed(r):
     return confirmed(r) and r.get("kind") in JUDGE_HISTORY_KINDS and r.get("history") and bool(r.get("matches"))
 
 
+def history_only_confirmed(r):
+    """A confirmed answer that agrees with a point of the commit message no file of the final repository says:
+    what only the author knows (judge.py, history_only)."""
+    return history_confirmed(r) and bool(r.get("history_matches"))
+
+
 def answer_evidence(r):
     """The answer quote first, then the code and commits it was judged against."""
     ev = r.get("evidence") or []
@@ -165,8 +170,11 @@ def project_turns(turns, name):
 
 def project_verdict(project, sig, results):
     """{verdict, why, kind, evidence} for one project. kind: copied / confirmed / thin / conflict / no_repo."""
-    # a claim or credit question asks whether the resume holds; a good answer to it is honesty, not authorship
-    ok = [r for r in results if confirmed(r) and r.get("kind") not in FLAG_KINDS]
+    # a claim or credit question asks whether the resume holds; a good answer to it is honesty, not authorship. A
+    # question about what the candidate would do (how to add a requirement, what breaks with more users) can be
+    # answered by anyone who read the code (AUTHOR_MAX_QUESTION_LEVEL)
+    ok = [r for r in results if confirmed(r) and r.get("kind") not in FLAG_KINDS
+          and (r.get("question_level") or 0) <= AUTHOR_MAX_QUESTION_LEVEL]
     insists = [r for r in results if r.get("insists")]
     admits = [r for r in results if r.get("insists") is False and r.get("kind") in ("claim", "credit")]
     asked = len(results)
@@ -233,10 +241,11 @@ def project_verdict(project, sig, results):
                    "in turn %d the answer still says a part is the candidate's own work that git blame gives to "
                    "another author" % insists_own[0]["turn"], ev)
 
-    strong = [r for r in ok if history_confirmed(r)]
-    # answers judged against what the candidate's own commit messages record, and none agrees: whoever has the
-    # final code can explain it, but not why it changed (the assisted persona, doc/personas.md)
-    history = [r for r in results if r.get("history")]
+    strong = [r for r in ok if history_only_confirmed(r)]
+    # answers judged against what the candidate's own commit messages record that no file of the final repository
+    # says, and none agrees: whoever has the final code can explain it, but not what happened (the assisted persona,
+    # doc/personas.md). A message that only says what the code says cannot tell author and reader apart.
+    history = [r for r in results if r.get("history") and r.get("history_only")]
     if history and not strong:
         ev = []
         for r in history:
@@ -244,9 +253,10 @@ def project_verdict(project, sig, results):
         for r in history:
             _add(ev, [e for e in answer_evidence(r) if e["type"] == "commit"][:1])
         return out("Inconclusive", "thin",
-                   "%s about the candidate's own commits (turn%s %s) agree%s with none of what the commit messages "
-                   "record" % (plural(len(history), "answer"), "" if len(history) == 1 else "s",
-                               ", ".join(str(r["turn"]) for r in history), "s" if len(history) == 1 else ""), ev)
+                   "%s about the candidate's own commits (turn%s %s) agree%s with none of what only the commit "
+                   "messages record, not the final code" % (
+                       plural(len(history), "answer"), "" if len(history) == 1 else "s",
+                       ", ".join(str(r["turn"]) for r in history), "s" if len(history) == 1 else ""), ev)
     enough = len(ok) >= AUTHOR_MIN_CONFIRMED and (sig["identity"] or strong)
     if enough:
         basis = strong or ok

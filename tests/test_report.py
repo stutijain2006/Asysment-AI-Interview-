@@ -39,13 +39,19 @@ def claim(status="verified", checks=("keywords:support",)):
 
 
 def turn(n, level, kind="fix", area="understanding", project="P", status="judged", unconfirmed=False,
-         insists=None, matches=("R1",), history=True, key=None, code=None, question="q"):
+         insists=None, matches=("R1",), history=True, key=None, code=None, question="q", only=("R1",),
+         question_level=2):
+    """only: the record points of a history question no file of the final repository says (judge.history_only);
+    a match on one of them agrees with what only the history knows."""
     ev = [{"type": "answer", "turn": n, "quote": "answer %d" % n}]
     if code:
         ev.append({"type": "code", "repo": "p", "path": code[0], "start_line": code[1], "end_line": code[2]})
-    judged = {"turn": n, "project": project, "area": area, "kind": kind, "level": level, "question_level": 2,
-              "status": status, "unconfirmed": unconfirmed, "insists": insists, "matches": list(matches),
-              "history": history, "evidence": ev, "flagged": [], "method": "keywords", "key": key or kind}
+    only = list(only) if history else []
+    judged = {"turn": n, "project": project, "area": area, "kind": kind, "level": level,
+              "question_level": question_level, "status": status, "unconfirmed": unconfirmed, "insists": insists,
+              "matches": list(matches), "history": history, "history_only": only,
+              "history_matches": [m for m in matches if m in only], "evidence": ev, "flagged": [],
+              "method": "keywords", "key": key or kind}
     plan = {"kind": kind, "area": area, "project": project, "key": key or kind, "question": question,
             "evidence": ev[1:]}
     return {"question": question, "answer": "a", "plan": plan, "judged": judged}
@@ -139,6 +145,41 @@ class ProjectVerdictTest(unittest.TestCase):
         self.assertEqual(self.verdict(sig(), reader + [turn(3, 2, kind="decision")])["verdict"], "Author")
         # no history question asked: the history rule does not apply
         self.assertEqual(self.verdict(sig(), reader[:1])["verdict"], "Author")
+
+    def test_history_the_final_code_also_says_does_not_confirm(self):
+        # after day 20, emberkv: the assisted answer matched "overflowed the buffer", which a comment in the code says
+        # (R2), not the author's "kill -9 during a bulk load" (R4), which no file says
+        reader = [turn(1, 2, matches=("R2",), only=("R4",))]
+        v = self.verdict(sig(), reader)
+        self.assertEqual((v["verdict"], v["kind"]), ("Inconclusive", "thin"))
+        self.assertIn("not the final code", v["why"])
+        self.assertEqual(self.verdict(sig(), [turn(1, 2, matches=("R2", "R4"), only=("R4",))])["verdict"], "Author")
+        # without a git identity the confirming answer must agree on such a point too
+        self.assertEqual(self.verdict(sig(cand=[]), reader)["verdict"], "Inconclusive")
+
+    def test_history_with_nothing_beyond_the_code_neither_confirms_nor_blocks(self):
+        # pagesim: the message only says what the code says, so author and reader cannot be told apart on it
+        self.assertEqual(self.verdict(sig(), [turn(1, 2, kind="own_commit", area="ownership", only=())])["verdict"],
+                         "Author")
+        reader = [turn(1, 2, kind="how", history=False, matches=()),
+                  turn(2, 1, kind="own_commit", area="ownership", unconfirmed=True, matches=(), only=())]
+        self.assertEqual(self.verdict(sig(), reader)["verdict"], "Author")
+        # but it is not history either: without a git identity it confirms nothing
+        self.assertEqual(self.verdict(sig(cand=[]), [turn(1, 2, kind="own_commit", only=())])["verdict"],
+                         "Inconclusive")
+
+    def test_what_the_candidate_would_do_does_not_confirm(self):
+        # Campus Eats: "how would you add SQL" and "what breaks with more users" can be answered by anyone
+        would = [turn(1, 4, kind="fit_missing", area="job_fit", history=False, matches=(), question_level=4),
+                 turn(2, 4, kind="extend", area="design_reasoning", history=False, matches=(), question_level=4)]
+        v = self.verdict(sig(), would)
+        self.assertEqual((v["verdict"], v["kind"]), ("Inconclusive", "thin"))
+        self.assertEqual(self.verdict(sig(), would + [turn(3, 2)])["verdict"], "Author")
+        # an interviewer's own question about what they would do counts the same
+        own = turn(1, 4, kind="own", area="design_reasoning", history=False, matches=(), question_level=4)
+        self.assertEqual(self.verdict(sig(), [own])["verdict"], "Inconclusive")
+        # never an accusation: no Not Author without the repository evidence
+        self.assertNotEqual(self.verdict(sig(bulk=True), would)["verdict"], "Not Author")
 
     def test_insisting_on_another_authors_part_blocks_author(self):
         own = claim("contradicted", ("ownership:contradict",))
