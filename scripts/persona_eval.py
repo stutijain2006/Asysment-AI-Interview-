@@ -3,6 +3,7 @@
     python scripts/persona_eval.py [--judge keywords|llm] [--threads N] [--only candidate_03,own_05]
         [--personas fluent,nervous] [--out runs/personas/kw.json]
     python scripts/persona_eval.py --score runs/personas/a.json runs/personas/b.json    (no interviews, only the card)
+    python scripts/persona_eval.py --replay runs/t4/personas.json [--out ...]    (the model's saved replies, no GPU)
 
 The answers are in tests/personas/<candidate>.json, by project, question kind and a piece of the question:
 - fluent: the author, in good English; nervous: the same facts, short and broken;
@@ -14,6 +15,12 @@ Made from these here:
 
 start() runs with templates; with --judge llm only the judge gets the model (as in scripts/judge_eval.py).
 
+--replay FILE runs the same interviews again with the judge's model replies taken from a saved --judge llm run
+(which record items it said, the yes/no fields, insists) instead of the model. Every rule after the model (match
+guard, levels, follow-ups, plan, report) runs from the current code, so a rule change can be checked on a GPU run
+without a GPU. A question the saved run did not ask at that turn gets the keyword judge, and is listed: those
+answers need a new GPU run.
+
 Scorecard, per interview: verdicts right, false accusation (Not Author for a project that is not copied), false
 author (Author for a copied project, or without an answer that shows it), levels within one of the expected ones.
 Expected for the author: the level of the highest question asked in the area.
@@ -22,6 +29,7 @@ Expected for the author: the level of the highest question asked in the area.
 import argparse
 import json
 import os
+import re
 import resource
 import sys
 import tempfile
@@ -76,7 +84,34 @@ def answer_for(rows, q, question, persona, n):
     return text, exact
 
 
-def interview(name, persona, rows, tmp, model=None):
+class Replay:
+    """A stand-in for the model that gives the judge the reply saved for this turn by a --judge llm run."""
+
+    def __init__(self, results):
+        self.results = results
+        self.at = None          # (interview key, turn index, question asked)
+        self.missed = []        # (interview key, turn, question) that were not in the saved run
+
+    def chat(self, system, user, max_tokens=None, schema=None):
+        key, n, question = self.at
+        turns = (self.results.get(key) or {}).get("turns") or []
+        if n >= len(turns) or turns[n]["question"] != question:
+            self.missed.append((key, n + 1, question))
+            raise ValueError("turn %d of %s is not in the saved run" % (n + 1, key))
+        t = turns[n]
+        out = {f: bool(t["flags"].get(f)) for f in ("on_topic", "what", "how", "why", "extend")}
+        for rid in (schema or {}).get("properties", {}):
+            if re.fullmatch(r"R\d+", rid):
+                out[rid] = "said" if rid in t["matches"] else "not said"
+        if t["insists"] is not None:
+            out["insists"] = t["insists"]
+        return out
+
+    def on_gpu(self):
+        return True
+
+
+def interview(name, persona, rows, tmp, model=None, key=None):
     system = start(folder_of(name), tmp)
     if model is not None:
         system.judge = judge.Judge(model, brief.redactor(system.resume), system.repos, system.index, mode="llm",
@@ -92,6 +127,8 @@ def interview(name, persona, rows, tmp, model=None):
         planned = system.state.turns[q["follow_up_of"] - 1]["plan"]["question"] if q.get("follow_up_of") \
             else sug["question"]
         text, exact = answer_for(rows, q, planned, persona, n)
+        if isinstance(model, Replay):
+            model.at = (key, n, sug["question"])
         if not exact:
             missing.append(sug["question"])
         t0 = time.time()
@@ -101,6 +138,8 @@ def interview(name, persona, rows, tmp, model=None):
         turns.append({"project": q["project"], "kind": q["kind"], "area": r["area"], "asked": r["question_level"],
                       "level": r["level"], "status": r["status"], "unconfirmed": r["unconfirmed"],
                       "insists": r["insists"], "matches": r["matches"], "flagged": len(r["flagged"]),
+                      "history": r["history"], "history_only": r.get("history_only", []),
+                      "history_matches": r.get("history_matches", []), "method": r["method"],
                       "follow_up": bool(q.get("follow_up_of")), "flags": r["flags"],
                       "question": sug["question"], "answer": text})
     rep = system.report()
@@ -180,6 +219,7 @@ def main():
     ap.add_argument("--personas", default=",".join(PERSONAS))
     ap.add_argument("--out", default=None)
     ap.add_argument("--score", nargs="+", default=None)
+    ap.add_argument("--replay", default=None)
     args = ap.parse_args()
     folder = os.path.join(ROOT, "tests", "personas")
     data = {}
@@ -187,7 +227,7 @@ def main():
         if f.endswith(".json") and (not args.only or f[:-5] in args.only.split(",")):
             with open(os.path.join(folder, f)) as fh:
                 data[f[:-5]] = json.load(fh)
-    results, times = {}, {}
+    results, times, model = {}, {}, None
     if args.score:
         for path in args.score:
             with open(path) as f:
@@ -196,13 +236,17 @@ def main():
                 with open(path[:-5] + ".times.json") as f:
                     times.update(json.load(f)["seconds"])
     else:
-        model = llm.LLM(threads=args.threads) if args.judge == "llm" else None
+        if args.replay:
+            with open(args.replay) as f:
+                model = Replay(json.load(f)["results"])
+        else:
+            model = llm.LLM(threads=args.threads) if args.judge == "llm" else None
         with tempfile.TemporaryDirectory() as tmp:
             for cand in data:
                 for persona in args.personas.split(","):
                     key = "%s/%s" % (cand, persona)
                     r, times[key] = interview(cand, persona, data[cand]["answers"],
-                                              os.path.join(tmp, cand, persona), model)
+                                              os.path.join(tmp, cand, persona), model, key)
                     results[key] = r
                     print("%-13s %-9s %-12s %-34s %s" % (
                         cand, persona, r["verdict"], r["levels"], " ".join("%s:%s%s%s" % (
@@ -210,6 +254,10 @@ def main():
                             for t in r["turns"])), flush=True)
                     for m in r["missing"]:
                         print("      no answer written for: %s" % m[:110], flush=True)
+    if isinstance(model, Replay):
+        print("\nreplayed from %s; %d answers were not in it (keyword judge):" % (args.replay, len(model.missed)))
+        for key, n, question in model.missed:
+            print("  %-24s turn %-2d %s" % (key, n, question[:100]))
     rows = score(results, {c: d["truth"] for c, d in data.items()})
     print()
     for cand, persona, what, ok, detail in rows:
