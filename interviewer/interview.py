@@ -143,7 +143,7 @@ def follow_up(q, res):
     if res.get("insists") and kind in INSISTS:
         text, about = _ask(q, res, NAMED_INSISTS.get(kind), INSISTS[kind])
         return text, level, "the answer insists on what the repository does not show" + about
-    if res["status"] in ("empty", "flagged", "repeat", "off_topic", "no_level"):
+    if res["status"] in ("empty", "flagged", "repeat", "nothing", "off_topic", "no_level"):
         if level <= 1:
             return None     # nothing simpler to ask; the area stays open
         if kind in INSISTS:
@@ -178,7 +178,8 @@ def follow_up(q, res):
 
 
 NO_LEVEL = {"empty": "no answer", "flagged": "the answer only held text addressed to the AI or a grader, which was "
-                                     "left out", "repeat": "it only repeats the question or the job description", "off_topic": "off topic", "no_level": "no what, how or why",
+                                     "left out", "repeat": "it only repeats the question or the job description",
+            "nothing": "it says nothing about the project", "off_topic": "off topic", "no_level": "no what, how or why",
             "error": "it could not be judged"}
 
 

@@ -26,6 +26,25 @@ USER = ("RECORD: R1: the cache evicts the oldest key before inserting, because a
         "evicted, so for a moment there was one item too many and a test failed, so I moved the check first.")
 
 
+class ForgetTest(unittest.TestCase):
+
+    def test_every_call_starts_from_nothing(self):
+        calls = []
+
+        class Llama:
+            def reset(self):
+                calls.append("reset")
+
+            def create_chat_completion(self, **kw):
+                calls.append("call")
+                return {"choices": [{"message": {"content": "ok"}}]}
+        model = llm.LLM()
+        model._llama = Llama()
+        model.chat("s", "u")
+        model.chat("s", "u")
+        self.assertEqual(calls, ["reset", "call"] * 2)
+
+
 @unittest.skipUnless(os.environ.get("INTERVIEWER_MODEL_TESTS") == "1" and os.path.isfile(llm.MODEL_PATH),
                      "loads the model: set INTERVIEWER_MODEL_TESTS=1")
 class LazyGrammarTest(unittest.TestCase):

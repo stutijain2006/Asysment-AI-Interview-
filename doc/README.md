@@ -50,6 +50,7 @@ How to run the checks:
 | personas | `python3 scripts/persona_eval.py --judge keywords` (or `llm`, best on a GPU) |
 | personas, saved GPU replies | `python3 scripts/persona_eval.py --replay runs/t4/personas.json` (rule changes without a GPU) |
 | answers that repeat the question or the job | `python3 scripts/echo_eval.py --judge keywords` (or `llm`) |
+| answers that say nothing | `python3 scripts/nothing_eval.py --judge keywords` (or `llm`) |
 | own candidates | `python3 scripts/own_eval.py` |
 | reports, ranking | `python3 scripts/report_eval.py`, `python3 scripts/rank_eval.py` |
 | bias swap | `python3 scripts/bias_swap.py` |

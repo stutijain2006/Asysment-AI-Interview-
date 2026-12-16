@@ -40,12 +40,14 @@ from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WOR
                          JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
                          JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS,
                          JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
+                         JUDGE_TALK_MAYBE, JUDGE_TALK_SURE, JUDGE_TALK_WORDS,
                          HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS, INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE,
                          INSISTS_CLAIM_WORDS, INSISTS_DENIAL, INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS,
                          FOLLOW_UP_CODE_NAME, FOLLOW_UP_NAME_MIN, is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
+NOT_JUDGED = ("empty", "flagged", "repeat", "nothing")      # no level without asking the judge
 LEVEL_WORDS = {1: "what it does", 2: "how it works", 3: "why it was done", 4: "how to extend it"}
 SHOWS = {"what": "says what it does", "how": "explains how it works", "why": "gives the reason",
          "extend": "proposes a concrete change"}
@@ -259,6 +261,19 @@ def split_repeats(text, question, given):
     return " ".join(kept), repeated
 
 
+TALK_SURE, TALK_MAYBE = set(terms(JUDGE_TALK_SURE)), set(terms(JUDGE_TALK_MAYBE))
+TALK = set(terms(JUDGE_TALK_WORDS)) | TALK_SURE | TALK_MAYBE
+CONTENT = re.compile(r"\d[\d.,:]*\d|[^\W\d_a-zA-Z]|\w[_.]\w|\w\(\)")     # a number, another script, a name of code
+
+
+def says_nothing(text, question):
+    """True when an answer has no content word beyond the question and talk about the interview (JUDGE_TALK_WORDS)."""
+    said = set(terms(text))
+    if CONTENT.search(text) or said - TALK - set(terms(question)):
+        return False
+    return not said & TALK_MAYBE or bool(said & TALK_SURE)
+
+
 def pick_quote(text, target):
     """The sentence of the answer sharing the most content words with target, clipped; an exact substring."""
     parts = split_sentences(text)
@@ -342,6 +357,8 @@ def assessment(res, q, items, method):
     elif status == "repeat":
         text = ("The answer only repeats the question or the job description, so it shows no level. Ask for "
                 "something from the project itself.")
+    elif status == "nothing":
+        text = "The answer says nothing about %s that could be judged, so it shows no level." % focus
     elif status == "off_topic":
         text = "The answer does not address the question that was asked (%s), so it shows no level." % focus
     elif status == "no_level":
@@ -363,7 +380,7 @@ def assessment(res, q, items, method):
             text += " It matches none of the %d points the commit message records, so it is not confirmed " \
                 "by the history" % len(items)
             text += " (level at most %d)." % max(q["level"] - 1, 1) if res["unconfirmed"] else "."
-    if status in ("judged", "repeat"):
+    if status in ("judged", "repeat", "nothing"):
         if res["insists"]:
             text += " It insists on the claim against what the repository shows: %s (%s). Worth a follow-up." % (
                 _quoted(items[0]["text"]), items[0]["source"])
@@ -376,7 +393,7 @@ def assessment(res, q, items, method):
     if res.get("second_opinion"):
         text += " (The model saw no level in an on-topic answer; the word check found that it %s.)" % \
             " and ".join(SHOWS[f] for f in res["second_opinion"])
-    if method == "keywords" and status not in ("empty", "flagged", "repeat"):
+    if method == "keywords" and status not in NOT_JUDGED:
         text += " (Judged by word overlap, the model was not used.)"
     return text
 
@@ -643,8 +660,9 @@ class Judge:
         code_terms = (set(terms(code[1])) if code else set()) | set(vocab)
         # on topic: two words of the question, the record or the code nearby, and a share of all its words. Two
         # everyday words that happen to be in some code ("new", "match") in a long answer are not enough.
+        # Nor is talk about the interview ("next", "right", "time"), which code has too.
         hits = said & (known | code_terms)
-        on = len(hits) >= 2 and len(hits) >= JUDGE_KEYWORD_ON_SHARE * len(said)
+        on = len(hits - TALK) >= 2 and len(hits) >= JUDGE_KEYWORD_ON_SHARE * len(said)
         flags = {"on_topic": on, "what": on,
                  "how": on and (len(said & (code_terms | known)) >= 4 if how_words is None else
                                 len(said & (code_terms | known) - set(terms(question))) >= how_words),
@@ -710,6 +728,8 @@ class Judge:
         elif not kept:
             res["status"] = "repeat" if res["repeated"] else "flagged"
             res["insists"] = clear if res["repeated"] else None
+        elif says_nothing(kept, question):
+            res["status"], res["insists"] = "nothing", clear
         else:
             flags = None
             if self.use_llm:
@@ -752,7 +772,7 @@ class Judge:
                 res["status"] = "off_topic"
             elif level is None:
                 res["status"] = "no_level"
-        if res["status"] not in ("empty", "flagged", "repeat"):
+        if res["status"] not in NOT_JUDGED:
             res["names"] = self.code_names(q.get("repo") or self.project_repo.get(q.get("project")), kept)
         target = [w for i in res["matches"] for w in terms(by_id[i]["text"])] or \
             terms(question) + (terms(code[1]) if code else [])
@@ -765,7 +785,7 @@ class Judge:
             ev.append({"type": "answer", "turn": turn, "quote": clip_prefix(flagged[0], JUDGE_QUOTE_CHARS)})
         elif res["status"] == "repeat":
             ev.append({"type": "answer", "turn": turn, "quote": clip_prefix(res["repeated"][0], JUDGE_QUOTE_CHARS)})
-        if res["status"] not in ("empty", "flagged", "repeat"):
+        if res["status"] not in NOT_JUDGED:
             for i in res["matches"]:
                 ev += by_id[i]["evidence"]
             if res["insists"]:

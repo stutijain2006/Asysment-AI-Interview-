@@ -235,5 +235,27 @@ more. Whether the answer insists on a claim is still read from the whole answer:
 `scripts/echo_eval.py`: 296 of 296 with keywords (133 before), and 58 of 58 with the model on CPU for candidates 01 and
 03. Nothing else moved: judge eval 21 of 23 (keywords) and 23 of 23 (T4 replay), persona eval 488 and 492 of 495.
 
-Still open: word matching is easy to please. In a saved interview of candidate_04 the test script's line "(no more
-answers: the interview should have ended)" got level 1 from it. The model is the judge on the target machine.
+On the T4 (2026-12-16, commit `61d074e`): 295 of 296. The one that failed is not about repeats: its two prompts were the
+same word for word and the model answered them differently (doc/latency.md, "The same prompt, another reply"; fixed).
+
+## 2026-12-16: an answer that says nothing gets no level
+
+The same T4 run showed it: where a test script ran out of answers it sends "(no more answers: the interview should have
+ended)", and the model gave that line a level on 21 of 33 turns, up to level 3 ("gives the reason"). Day 18 had it too (12
+of 36). The persona eval did not see it, because its empty and off-topic answers are of another kind.
+
+Now (`says_nothing` in interviewer/judge.py) an answer whose content words are all from the question, or talk about the
+interview, opinion and praise (`JUDGE_TALK_*` in heuristics.py), gets status `nothing` without asking the model: no level,
+and the follow-up steps down. Some of these words can be a fact in a short answer ("two people got the same one", "it read
+again every time"), so they only count as talk next to a word like "question" or "remember". Numbers, names of code and
+other scripts than Latin are always content. Whether the answer insists on a claim is still read ("all mine").
+Word matching also needs two on-topic words that are not such talk ("time", "next").
+
+- None of the 446 answers of the 60 T4 persona interviews is touched; judge, persona, own, report, rank, echo and AI-only
+  evals give the same results as before.
+- `scripts/nothing_eval.py`, word matching: 828 of 828 for the 12 answers the list was made with (755 before), 800 of 828
+  for 12 written after it.
+- The same with the model (on CPU, 8 questions of candidates 04 and 06): 96 of 96 for the first 12, 93 of 96 for the later 12; the
+  others got level 1, none more. Not run on a T4 yet.
+
+Still open: an empty answer with one everyday word that the project also has ("memory", "open") can get a level.

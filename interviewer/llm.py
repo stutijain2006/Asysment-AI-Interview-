@@ -184,7 +184,12 @@ class LLM:
         if schema is not None:
             kwargs["response_format"] = {"type": "json_object", "schema": schema}
         t0 = time.time()
-        out = self.load().create_chat_completion(
+        llama = self.load()
+        # Forget the previous call. llama-cpp-python would evaluate only the tokens after the part two prompts share,
+        # and on a GPU the numbers then depend a little on what was asked before: on the T4 3 of 205 repeated prompts
+        # got another reply, one of them another level (doc/latency.md). An answer's level may depend only on itself.
+        llama.reset()
+        out = llama.create_chat_completion(
             messages=[{"role": "system", "content": system},
                       {"role": "user", "content": user}],
             temperature=0.0,

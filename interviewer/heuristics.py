@@ -570,6 +570,31 @@ JUDGE_MATCH_LEVEL = 2
 # was not there, so a candidate who says the question again before answering loses nothing.
 JUDGE_REPEAT_SHARE = 0.8
 JUDGE_REPEAT_MIN = 3
+# an answer that says nothing: every content word is talk about the interview, an opinion or praise (these words), or
+# was in the question. Found on the T4 run of 2026-12-16: the test scripts' line "(no more answers: the interview
+# should have ended)" got a level on 21 of 33 turns, up to level 3, because the model said it explains how and why.
+# None of the 446 answers of the 60 persona interviews is like that. Numbers, names of code and other scripts than
+# Latin always count as content (says_nothing in judge.py); whatever has any content still goes to the judge.
+JUDGE_TALK_WORDS = """
+say said saying tell told talk speak explain explained explanation describe mention ask asked know known knew think
+thought believe guess suppose idea sure unsure certain maybe perhaps honest honestly actually really basically obviously
+sorry please yet now today rather prefer want need like good great nice bad fine okay well better best important difficult
+hard easy fun learn learned lesson experience everybody everyone nobody somebody anybody practice efficient scalable
+robust quality professional modern optimal detail see look repository repo code yourself project part follow followed
+something anything everything nothing thank thanks hello yes yeah right correct true course matter comment clear don didn
+doesn isn wasn couldn wouldn
+"""
+# These are about the interview or a feeling and nothing else.
+JUDGE_TALK_SURE = """
+answer question interview interviewer candidate placeholder remember recall forget forgot forgotten trust promise happy
+satisfied interesting
+"""
+# These can be a fact in a short answer ("two people got the same one", "it read again every time"), so they count as
+# talk only next to one of JUDGE_TALK_SURE ("can we go to the next question").
+JUDGE_TALK_MAYBE = """
+turn repeat replace skip pass next previous end ended finish finished stop continue move later again already time moment
+people result clean read number
+"""
 # an answer against the earlier ones (consistency.py): "I wrote X" and "my friend wrote Y" are about the same thing
 # when more than this share of the content words of the shorter one is in the other. Half is not enough: "the tests
 # of the parser" and "the tests of the store" share one of two words. "All of it is mine" disagrees with any part
@@ -817,7 +842,8 @@ HEURISTICS = [
                "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS,
                "history_only_min_words": HISTORY_ONLY_MIN_WORDS, "second_how_words": JUDGE_SECOND_HOW_WORDS,
                "insists_claim_words": INSISTS_CLAIM_WORDS, "repeat_share": JUDGE_REPEAT_SHARE,
-               "repeat_min_words": JUDGE_REPEAT_MIN},
+               "repeat_min_words": JUDGE_REPEAT_MIN,
+               "talk_words": len((JUDGE_TALK_WORDS + JUDGE_TALK_SURE + JUDGE_TALK_MAYBE).split())},
      "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
             "how to extend; is it on topic) and says which record items the answer states; an item counts only "
             "when the answer shares at least %d content words with it beyond the question's own words. For a "
@@ -834,7 +860,9 @@ HEURISTICS = [
             "not wording. Points of the message with at least %d content word that no file of the final repository "
             "has (code, comments, tests, docs) are marked history-only, and so are the matches that share such a "
             "word: the report needs one of those for Author. A sentence with at least %d content words, %d%% of them from "
-            "the question or the job description line it is about, only gives those back and is not judged. Grammar, "
+            "the question or the job description line it is about, only gives those back and is not judged. An answer "
+            "whose words are all from the question or talk about the interview (\"can we go on\", \"it was "
+            "interesting\") says nothing and gets no level, without asking the model. Grammar, "
             "fluency and length are not judged."
             % (JUDGE_MATCH_MIN_WORDS, JUDGE_SECOND_HOW_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS,
                JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE * 100)},

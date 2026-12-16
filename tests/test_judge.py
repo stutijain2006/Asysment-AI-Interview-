@@ -494,5 +494,21 @@ class HistoryOnlyTest(unittest.TestCase):
         self.assertEqual(beyond_code("it still gave nothing during the load", "", set()), {"load"})
 
 
+class NothingTest(unittest.TestCase):
+
+    QUESTION = "Why did you keep the note ids in the store?"
+
+    def test_talk_and_praise_say_nothing(self):
+        for text in ("I don't remember.", "Can we go to the next question, please?", "I know the store very well, trust me.",
+                     "(no more answers: the interview should have ended)", "The store was really interesting."):
+            self.assertTrue(judge.says_nothing(text, self.QUESTION), text)
+
+    def test_a_short_answer_with_content_is_judged(self):
+        for text in ("ids were reused after a delete.", "0.1 + 0.2 is not 0.30", "clean_note", "because of 500 rows",
+                     "\u092e\u0948\u0902\u0928\u0947 \u0932\u093f\u0916\u093e", "two people got the same one",
+                     "I think it read again every time", "it moves to the end", "sorry, same result again later"):
+            self.assertFalse(judge.says_nothing(text, self.QUESTION), text)
+
+
 if __name__ == "__main__":
     unittest.main()
