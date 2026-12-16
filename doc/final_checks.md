@@ -77,3 +77,14 @@ Run in the working folder, before a commit.
 - 02 and 04 changed places. The saved answer of 04 to the storing data question starts with the job description's own
   line, which gave level 4 before and no longer counts; its job fit is 1.80 instead of 1.90.
 - Not run: the new rules with the model on a T4, and the image on any GPU.
+
+## 2026-12-16, later: the T4 run and what it changed
+
+- **T4 run** (Colab, commit `61d074e`, `runs/t4_day1216/`): the first full `t4_timing.sh` since day 18. 30 of 30 harness runs
+  valid with the model, no limit missed (doc/latency.md); judge eval 23 of 23 four times, identical; persona eval 492 of
+  495, no false author and no false accusation; echo eval 295 of 296. `rank`: 03, 01, 04, 02, 06, 05.
+- Two findings, both fixed (doc/judge.md, doc/latency.md): a contentless line could get a level, and the same prompt could
+  get another reply depending on the call before it.
+- After the fixes, without a GPU: unit tests 300 (1 skipped), all evals as before, the image built again and the 30 runs
+  through it valid; `rank` twice, identical. None of the 52 placeholder answers in them gets a level.
+- Not run: the two fixes on a T4, and the image on any GPU.

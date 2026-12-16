@@ -210,25 +210,35 @@ took 51 s, so the whole model persona eval now takes about 9 minutes on the T4.
 | RAM | 2,744 MB | 909 MB (bench; file read, not mapped) |
 | replies | | the same, on CPU and T4 |
 
-## Per candidate (the 30 T4 runs of day 18)
+## Per candidate (the 30 T4 runs of 2026-12-16)
 
-Measured natively on a Colab T4 with the code of day 18; the later changes to the judge are rules around the same model
-call, and the persona runs after them took the same time per answer (doc/judge.md). Slowest call over the runs of each
-candidate, with the limit of the problem statement:
+`sh scripts/t4_timing.sh` natively on a Colab T4, commit `61d074e`, with the settings that are handed in. Slowest call
+over the runs of each candidate, with the limit of the problem statement:
 
 | candidate | runs | `start` (600 s) | `suggest` | `asked` | `record` (20 s) | `notes` | `report` | peak RAM MB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| candidate_01 | 4 | 9.8 | 0.00 | 0.00 | 1.40 | 0.00 | 0.02 | 2745 |
-| candidate_02 | 4 | 13.0 | 0.00 | 0.00 | 2.11 | 0.00 | 0.03 | 2745 |
-| candidate_03 | 4 | 8.8 | 0.00 | 0.00 | 1.70 | 0.00 | 0.01 | 2745 |
-| candidate_04 | 4 | 11.9 | 0.01 | 0.00 | 1.46 | 0.00 | 0.02 | 2744 |
-| candidate_05 | 4 | 12.6 | 0.01 | 0.00 | 1.97 | 0.00 | 0.01 | 2744 |
-| candidate_06 | 4 | 12.5 | 0.00 | 0.00 | 2.00 | 0.00 | 0.03 | 2747 |
-| own_01 | 1 | 11.4 | 0.00 | 0.00 | 1.71 | 0.00 | 0.00 | 2745 |
-| own_02 | 1 | 10.3 | 0.00 | 0.00 | 1.64 | 0.00 | 0.01 | 2744 |
-| own_03 | 1 | 9.7 | 0.00 | 0.00 | 1.35 | 0.00 | 0.01 | 2744 |
-| own_04 | 1 | 9.7 | 0.00 | 0.00 | 1.28 | 0.00 | 0.01 | 2744 |
-| own_04_clean | 1 | 5.5 | 0.00 | 0.00 | 1.33 | 0.00 | 0.01 | 2744 |
-| own_05 | 1 | 5.7 | 0.00 | 0.00 | 1.48 | 0.00 | 0.01 | 2744 |
+| candidate_01 | 4 | 9.9 | 0.00 | 0.00 | 1.42 | 0.00 | 0.01 | 915 |
+| candidate_02 | 4 | 14.2 | 0.00 | 0.00 | 2.16 | 0.00 | 0.02 | 942 |
+| candidate_03 | 4 | 8.7 | 0.00 | 0.00 | 1.73 | 0.00 | 0.01 | 917 |
+| candidate_04 | 4 | 12.1 | 0.00 | 0.01 | 1.48 | 0.00 | 0.02 | 920 |
+| candidate_05 | 4 | 13.2 | 0.00 | 0.00 | 2.05 | 0.00 | 0.00 | 922 |
+| candidate_06 | 4 | 12.9 | 0.00 | 0.00 | 2.06 | 0.00 | 0.02 | 944 |
+| own_01 | 1 | 11.7 | 0.00 | 0.00 | 1.74 | 0.00 | 0.01 | 917 |
+| own_02 | 1 | 11.0 | 0.00 | 0.00 | 1.76 | 0.00 | 0.02 | 914 |
+| own_03 | 1 | 10.1 | 0.00 | 0.00 | 1.45 | 0.00 | 0.02 | 910 |
+| own_04 | 1 | 10.0 | 0.00 | 0.00 | 1.30 | 0.00 | 0.02 | 907 |
+| own_04_clean | 1 | 5.9 | 0.00 | 0.00 | 1.28 | 0.00 | 0.01 | 907 |
+| own_05 | 1 | 5.8 | 0.00 | 0.00 | 1.58 | 0.00 | 0.00 | 910 |
 
-Seconds, except the RAM (the model file is mapped). No limit was missed. Ranking 6 candidates took 0.10 s.
+Seconds, except the RAM. All 30 valid, no limit missed. Ranking 6 candidates took 0.11 s; peak VRAM 3,861 MiB. The same
+run on day 18: `start` at most 13.0 s, `record` 2.11 s. Peak RAM went from 2.7 to 0.9 GB because the model file is now read, not mapped.
+
+### The same prompt, another reply (2026-12-16)
+
+The echo eval on this T4 asks some prompts twice in a row, word for word the same. 3 of 205 such pairs got another
+reply, and one another level (own_05, 3 and then 2), at temperature 0. llama-cpp-python evaluates only what comes after
+the part a prompt shares with the previous call ("3. Prompt caching" above), so the second call evaluates one token
+where the first evaluated hundreds, and on a GPU that can round differently. On the CPU the numbers are equal to the
+last bit. A whole interview repeats exactly either way (the same calls in the same order), but the level of an answer
+could depend on the question before it. `LLM.chat` now forgets the previous call first. The cost should be about 0.15 s
+a call on the T4 (the first of each pair took 1.03 s on average, the second 0.88 s); to be confirmed there.
