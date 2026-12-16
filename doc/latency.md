@@ -209,3 +209,26 @@ took 51 s, so the whole model persona eval now takes about 9 minutes on the T4.
 | VRAM | 4,279 MiB | 3,861 MiB |
 | RAM | 2,744 MB | 909 MB (bench; file read, not mapped) |
 | replies | | the same, on CPU and T4 |
+
+## Per candidate (the 30 T4 runs of day 18)
+
+Measured natively on a Colab T4 with the code of day 18; the later changes to the judge are rules around the same model
+call, and the persona runs after them took the same time per answer (doc/judge.md). Slowest call over the runs of each
+candidate, with the limit of the problem statement:
+
+| candidate | runs | `start` (600 s) | `suggest` | `asked` | `record` (20 s) | `notes` | `report` | peak RAM MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| candidate_01 | 4 | 9.8 | 0.00 | 0.00 | 1.40 | 0.00 | 0.02 | 2745 |
+| candidate_02 | 4 | 13.0 | 0.00 | 0.00 | 2.11 | 0.00 | 0.03 | 2745 |
+| candidate_03 | 4 | 8.8 | 0.00 | 0.00 | 1.70 | 0.00 | 0.01 | 2745 |
+| candidate_04 | 4 | 11.9 | 0.01 | 0.00 | 1.46 | 0.00 | 0.02 | 2744 |
+| candidate_05 | 4 | 12.6 | 0.01 | 0.00 | 1.97 | 0.00 | 0.01 | 2744 |
+| candidate_06 | 4 | 12.5 | 0.00 | 0.00 | 2.00 | 0.00 | 0.03 | 2747 |
+| own_01 | 1 | 11.4 | 0.00 | 0.00 | 1.71 | 0.00 | 0.00 | 2745 |
+| own_02 | 1 | 10.3 | 0.00 | 0.00 | 1.64 | 0.00 | 0.01 | 2744 |
+| own_03 | 1 | 9.7 | 0.00 | 0.00 | 1.35 | 0.00 | 0.01 | 2744 |
+| own_04 | 1 | 9.7 | 0.00 | 0.00 | 1.28 | 0.00 | 0.01 | 2744 |
+| own_04_clean | 1 | 5.5 | 0.00 | 0.00 | 1.33 | 0.00 | 0.01 | 2744 |
+| own_05 | 1 | 5.7 | 0.00 | 0.00 | 1.48 | 0.00 | 0.01 | 2744 |
+
+Seconds, except the RAM (the model file is mapped). No limit was missed. Ranking 6 candidates took 0.10 s.

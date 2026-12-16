@@ -65,3 +65,15 @@ Run again on commit `23e9f1d` (the issue 4 code), from a fresh clone, on 2026-12
   instead of -0.30; it stays fifth.
 - With the model: the T4 runs of each fix (`runs/t4_issue1`, `runs/t4_issues23`, `runs/t4_issue4`: persona eval and
   judge eval, natively on Colab, doc/personas.md). The full `t4_timing.sh` was last run on day 18.
+
+## 2026-12-16: after the web page, the repeat rule and the disagreeing answers
+
+Run in the working folder, before a commit.
+
+- Unit tests 297, all pass (1 skipped). Echo eval 296 of 296, judge eval 21 of 23 (T4 replay 23), own candidates 40 of
+  40, rank eval 14 of 14, report eval 30 of 30, AI-only eval 24 of 24, persona eval 488 of 495 (T4 replay 492).
+- The image was built again (only our code changed) and the same 30 runs went through it, without a GPU: all valid, no
+  warnings; `start` at most 1.8 s, `record` 0.02 s; `rank` twice, identical: 03, 01, 06, 02, 04, 05.
+- 02 and 04 changed places. The saved answer of 04 to the storing data question starts with the job description's own
+  line, which gave level 4 before and no longer counts; its job fit is 1.80 instead of 1.90.
+- Not run: the new rules with the model on a T4, and the image on any GPU.

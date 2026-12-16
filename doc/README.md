@@ -24,8 +24,21 @@ it was tested and what the measurements were. Every threshold named here is also
 | [latency.md](latency.md) | time and memory on CPU and T4; what day 18 changed (day 18) |
 | [scout.md](scout.md) | the bonus: vague JD check and candidate search on GitHub (day 19) |
 | [final_checks.md](final_checks.md) | a clean clone, the Docker build and full runs through the image (day 20) |
+| [web.md](web.md) | the web page to run and watch interviews (2026-12-16) |
 
 `docs/` (with an s) is the starter kit's protocol and format reference, not ours.
+
+How to run it:
+
+| what | command |
+| --- | --- |
+| install, once | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && sh scripts/get_model.sh` |
+| in a browser | `.venv/bin/python -m web`, then http://localhost:8000 (doc/web.md) |
+| one interview | `python3 -m harness run --cmd ".venv/bin/python main.py" --candidate candidates/candidate_01` |
+| the image | `docker build -t submission .`, then the same with `--docker-image submission --gpus all` |
+| ranking | `python3 -m harness rank --docker-image submission --runs RUN1 RUN2 ...` (runs with the same job description) |
+
+Without a GPU the judge uses word matching, not the model (doc/judge.md).
 
 How to run the checks:
 
@@ -36,6 +49,7 @@ How to run the checks:
 | judge, saved GPU replies | `python3 scripts/judge_eval.py --replay runs/t4/judge-run1.json` |
 | personas | `python3 scripts/persona_eval.py --judge keywords` (or `llm`, best on a GPU) |
 | personas, saved GPU replies | `python3 scripts/persona_eval.py --replay runs/t4/personas.json` (rule changes without a GPU) |
+| answers that repeat the question or the job | `python3 scripts/echo_eval.py --judge keywords` (or `llm`) |
 | own candidates | `python3 scripts/own_eval.py` |
 | reports, ranking | `python3 scripts/report_eval.py`, `python3 scripts/rank_eval.py` |
 | bias swap | `python3 scripts/bias_swap.py` |
