@@ -287,6 +287,35 @@ class JudgeTest(unittest.TestCase):
         self.assertIsNone(res["insists"])
         self.assertEqual(fake.calls, [])
 
+    def test_repeating_the_question_or_the_job_shows_nothing(self):
+        # after day 20: "The job asks for SQL: ..." got level 3 for SQL, with the model too
+        fit = {"kind": "fit_shown", "area": "job_fit", "level": 3, "project": "notes", "repo": "notes", "key": "fit:r1",
+               "question": "The job asks for Storing data. notes has save in store.py: how does that part work?",
+               "focus": "job requirement Storing data", "points": [],
+               "evidence": [{"type": "job_description",
+                             "quote": "Storing data: you can design tables and write queries with joins."}]}
+        j, fake = self.make(flags(what=True, how=True, why=True))
+        for answer in (fit["question"], "The job asks for: " + fit["evidence"][0]["quote"]):
+            res = j.judge(1, fit["question"], fit, answer)
+            self.assertEqual((res["status"], res["level"], res["matches"]), ("repeat", None, []))
+            self.assertIn("only repeats", res["assessment"])
+            self.assertEqual(res["evidence"][0]["type"], "answer")
+        self.assertEqual(fake.calls, [])       # nothing left to ask the model about
+        # the rest of the answer is judged as if the repeat was not there
+        own = "The list is written to a temp file and renamed, so a crash leaves the old one."
+        res = j.judge(2, fit["question"], fit, fit["question"] + " " + own)
+        self.assertEqual((res["level"], len(res["repeated"]), res["quote"]), (3, 2, own))
+        self.assertNotIn("The job asks for Storing data. notes has save", fake.calls[-1][1].split("ANSWER:")[1])
+        self.assertIn("not counted", res["assessment"])
+
+    def test_the_job_description_confirms_nothing(self):
+        fit = {"kind": "fit_shown", "area": "job_fit", "level": 3, "project": "notes", "repo": "notes", "key": "fit:r1",
+               "question": "How does saving work?", "focus": "saving", "points": [],
+               "evidence": [{"type": "job_description", "quote": "Queries with joins on tables."}]}
+        j, _ = self.make(dict(flags(what=True), R1="said"))
+        res = j.judge(1, fit["question"], fit, "I wrote queries with joins on two tables and one index for the notes.")
+        self.assertEqual((res["matches"], res["record"][0]["source"]), ([], "job description"))
+
     def how_q(self):
         return {"kind": "how", "area": "understanding", "level": 2, "project": "Notes", "repo": "notes",
                 "question": "How does find in the store work?", "focus": "Store.find",

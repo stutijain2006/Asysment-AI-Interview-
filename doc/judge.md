@@ -219,3 +219,21 @@ the 60 interviews; the T4 run confirmed them (doc/personas.md). `judge_eval.py -
   left to the model, which is where the noise was.
 - T4 run with the new code (Colab, 2026-12-14, `runs/t4_issues23/`): judge eval 23 of 23, 1.0 s mean and 3.9 s max
   per answer; persona eval the same 492 of 495 as the replay, verdicts and levels identical (doc/personas.md).
+
+## 2026-12-16: repeating the question or the job description shows nothing
+
+The job description's line was one of the record points of a job question, so an answer that read it out "agreed with
+the record". On the day-18 T4 runs such answers got level 3 from the model (candidates 01 and 03). With keywords a
+repeated question or job line got a level on 183 of 188 tries.
+
+Now (`split_repeats` in interviewer/judge.py) a sentence is dropped before judging when at least 80% of its content
+words (and at least 3) are in the question or one job line (`JUDGE_REPEAT_SHARE`, `JUDGE_REPEAT_MIN`); what is left of
+the question word for word goes too. The rest is judged as before, and the assessment says that a part was not counted.
+Nothing left: status `repeat`, no level, and the follow-up steps down. A match with a job line confirms nothing any
+more. Whether the answer insists on a claim is still read from the whole answer: restating one's claim is insisting.
+
+`scripts/echo_eval.py`: 296 of 296 with keywords (133 before), and 58 of 58 with the model on CPU for candidates 01 and
+03. Nothing else moved: judge eval 21 of 23 (keywords) and 23 of 23 (T4 replay), persona eval 488 and 492 of 495.
+
+Still open: word matching is easy to please. In a saved interview of candidate_04 the test script's line "(no more
+answers: the interview should have ended)" got level 1 from it. The model is the judge on the target machine.

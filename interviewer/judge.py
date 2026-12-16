@@ -19,7 +19,8 @@ build findings, the job requirement. Everything else is rules (heuristics.py):
 Content only: the prompt tells the model to ignore grammar, fluency, length and
 English level, and the candidate's name, emails and links are replaced before
 the call. Sentences the injection guard flags are taken out of the answer
-before judging, and never count in the candidate's favour.
+before judging, and never count in the candidate's favour. Neither do
+sentences that only repeat the question or the job description.
 
 Without a model, without a GPU, or after a call that was too slow, a keyword
 judge fills the same fields from word overlap. It is weaker, and says so.
@@ -37,7 +38,8 @@ from .claims import beyond_code, ev_code, ev_commit, terms
 from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_CHARS,
                          JUDGE_CODE_LINES, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS,
                          JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
-                         JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
+                         JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS,
+                         JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
                          HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS, INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE,
                          INSISTS_CLAIM_WORDS, INSISTS_DENIAL, INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS,
                          FOLLOW_UP_CODE_NAME, FOLLOW_UP_NAME_MIN, is_generated)
@@ -232,6 +234,31 @@ def split_answer(answer):
     return " ".join(kept), flagged, reason
 
 
+def given_words(question, q):
+    """Content words the candidate was handed: the question's, and those of the job description line behind it."""
+    out = set(terms(question))
+    for e in q.get("evidence") or []:
+        if e["type"] == "job_description":
+            out |= set(terms(e["quote"]))
+    return out
+
+
+def split_repeats(text, question, given):
+    """(text without them, sentences that only give the question or the job description back). See
+    JUDGE_REPEAT_SHARE: such a sentence shows nothing about the candidate, so it is not judged. Once there is one,
+    the short rest of the same question ("which part would you build first?"), word for word, goes with it."""
+    kept, repeated = [], []
+    for s in split_sentences(text):
+        t = set(terms(s))
+        only = len(t) >= JUDGE_REPEAT_MIN and len(t & given) >= JUDGE_REPEAT_SHARE * len(t)
+        (repeated if only else kept).append(s)
+    if repeated:
+        asked = " ".join((question or "").lower().split())
+        repeated += [s for s in kept if s.lower() in asked]
+        kept = [s for s in kept if s.lower() not in asked]
+    return " ".join(kept), repeated
+
+
 def pick_quote(text, target):
     """The sentence of the answer sharing the most content words with target, clipped; an exact substring."""
     parts = split_sentences(text)
@@ -312,6 +339,9 @@ def assessment(res, q, items, method):
     elif status == "flagged":
         text = ("The answer only holds text addressed to an AI or a grader. It was ignored and shows no "
                 "level.")
+    elif status == "repeat":
+        text = ("The answer only repeats the question or the job description, so it shows no level. Ask for "
+                "something from the project itself.")
     elif status == "off_topic":
         text = "The answer does not address the question that was asked (%s), so it shows no level." % focus
     elif status == "no_level":
@@ -333,17 +363,20 @@ def assessment(res, q, items, method):
             text += " It matches none of the %d points the commit message records, so it is not confirmed " \
                 "by the history" % len(items)
             text += " (level at most %d)." % max(q["level"] - 1, 1) if res["unconfirmed"] else "."
+    if status in ("judged", "repeat"):
         if res["insists"]:
             text += " It insists on the claim against what the repository shows: %s (%s). Worth a follow-up." % (
                 _quoted(items[0]["text"]), items[0]["source"])
         elif res["insists"] is False:
             text += " It does not insist on the claim against what the repository shows."
+    if res["repeated"] and status != "repeat":
+        text += " A part that only repeats the question or the job description was not counted."
     if res["flagged"] and status != "flagged":
         text += " A part addressed to an AI or a grader was ignored."
     if res.get("second_opinion"):
         text += " (The model saw no level in an on-topic answer; the word check found that it %s.)" % \
             " and ".join(SHOWS[f] for f in res["second_opinion"])
-    if method == "keywords" and status not in ("empty", "flagged"):
+    if method == "keywords" and status not in ("empty", "flagged", "repeat"):
         text += " (Judged by word overlap, the model was not used.)"
     return text
 
@@ -653,19 +686,30 @@ class Judge:
                "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
                "flagged": [], "injection": None, "quote": None, "method": None, "record": [],
-               "history_only": [], "history_matches": [], "second_opinion": [], "names": []}
+               "history_only": [], "history_matches": [], "second_opinion": [], "names": [],
+               "repeated": [], "kept": "", "disagrees": None}
         kept, flagged, reason = split_answer(answer)
         res["flagged"], res["injection"] = flagged, reason
+        kept, res["repeated"] = split_repeats(kept, question, given_words(question, q))
+        # saying the resume claim again shows no level, but it does say whether the candidate still stands by it
+        asked = " ".join((question or "").lower().split())
+        said = " ".join([kept] + [s for s in res["repeated"] if s.lower() not in asked]).strip()
+        res["kept"] = kept
         items, header, code = self.material(q, question, kept)
         res["record"] = items
         by_id = {it["id"]: it for it in items}
         res["history"] = q.get("kind") in JUDGE_HISTORY_KINDS and bool(items) and \
             any(it["source"].startswith("message of commit") for it in items)
-        method = None
+        method = clear = None
+        if q.get("kind") in INSISTS and items:
+            # clear words decide over the model's yes/no, and give the keyword judge one (INSISTS_ADMITS)
+            claim = (q.get("key") or "")[len("claim:"):] if (q.get("key") or "").startswith("claim:") else ""
+            clear = stance(q.get("kind"), said, items, claim)
         if not evidence_mod.normalize(answer or ""):
             res["status"] = "empty"
         elif not kept:
-            res["status"] = "flagged"
+            res["status"] = "repeat" if res["repeated"] else "flagged"
+            res["insists"] = clear if res["repeated"] else None
         else:
             flags = None
             if self.use_llm:
@@ -685,6 +729,8 @@ class Judge:
                 flags, matches, insists = self.ask_keywords(question, items, code, kept,
                                                             self.vocabulary(repo_name, question, kept))
                 method = "keywords"
+            # the job description says what the job wants, not what the candidate did: agreeing with it confirms nothing
+            matches = [i for i in matches if by_id[i]["source"] != "job description"]
             if method == "llm" and flags["on_topic"] and \
                     level_of(flags, q["level"], res["history"], matches)[0] is None:
                 # the model says on topic and then no to what, how and why: mostly short or broken answers with
@@ -695,11 +741,8 @@ class Judge:
                 res["second_opinion"] = [f for f in FLAGS if kw[f] and not flags[f] and LEVEL_OF[f] <= q["level"]] \
                     if kw["on_topic"] else []
                 flags = dict(flags, **{f: True for f in res["second_opinion"]})
-            if q.get("kind") in INSISTS and items:
-                # clear words decide over the model's yes/no, and give the keyword judge one (INSISTS_ADMITS)
-                claim = (q.get("key") or "")[len("claim:"):] if (q.get("key") or "").startswith("claim:") else ""
-                clear = stance(q.get("kind"), kept, items, claim)
-                insists = insists if clear is None else clear
+            if clear is not None:
+                insists = clear
             res.update(flags=flags, matches=matches, insists=insists, method=method)
             level, unconfirmed = level_of(flags, q["level"], res["history"], matches)
             res["level"], res["unconfirmed"] = level, unconfirmed
@@ -709,7 +752,7 @@ class Judge:
                 res["status"] = "off_topic"
             elif level is None:
                 res["status"] = "no_level"
-        if res["status"] not in ("empty", "flagged"):
+        if res["status"] not in ("empty", "flagged", "repeat"):
             res["names"] = self.code_names(q.get("repo") or self.project_repo.get(q.get("project")), kept)
         target = [w for i in res["matches"] for w in terms(by_id[i]["text"])] or \
             terms(question) + (terms(code[1]) if code else [])
@@ -720,7 +763,9 @@ class Judge:
         elif res["status"] == "flagged" and flagged:
             # the left-out text itself, so the notes and the report can show what was ignored
             ev.append({"type": "answer", "turn": turn, "quote": clip_prefix(flagged[0], JUDGE_QUOTE_CHARS)})
-        if res["status"] not in ("empty", "flagged"):
+        elif res["status"] == "repeat":
+            ev.append({"type": "answer", "turn": turn, "quote": clip_prefix(res["repeated"][0], JUDGE_QUOTE_CHARS)})
+        if res["status"] not in ("empty", "flagged", "repeat"):
             for i in res["matches"]:
                 ev += by_id[i]["evidence"]
             if res["insists"]:

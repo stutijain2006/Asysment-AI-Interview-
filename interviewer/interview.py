@@ -18,7 +18,7 @@ last question of an area that has not been asked yet. No LLM anywhere here.
 
 import re
 
-from . import judge
+from . import consistency, judge
 from .planner import confirms
 from .heuristics import (AREA_CLEAR_MIN_LEVEL, AREA_TRIES, FOLLOW_UP_MAX, JUDGE_HISTORY_KINDS, MUST_ASK,
                          NO_ANSWER_STOP)
@@ -124,6 +124,17 @@ def _ask(q, res, named, text):
     return (lead + text if lead else text[0].upper() + text[1:]), ", from %s, which the answer named" % name
 
 
+DISAGREES = "In turn %d you said \"%s\", and now \"%s\". Which of %s did you write yourself, and which did someone else?"
+
+
+def which_is_right(q, res):
+    """The follow-up (question, reason) when the answer disagrees with an earlier one about who wrote the project."""
+    d = res["disagrees"]
+    what = "the parts of %s" % q["project"] if q.get("project") else "the parts"
+    return DISAGREES % (d["turn"], judge.clip(d["before"], 90).rstrip("."), judge.clip(d["now"], 90).rstrip("."), what), \
+        "it disagrees with the answer in turn %d about who wrote it" % d["turn"]
+
+
 def follow_up(q, res):
     """(question text, level, why) for a follow-up to a judged answer, or None when the answer is clear."""
     kind, level, got = q.get("kind"), q["level"], res["level"]
@@ -132,7 +143,7 @@ def follow_up(q, res):
     if res.get("insists") and kind in INSISTS:
         text, about = _ask(q, res, NAMED_INSISTS.get(kind), INSISTS[kind])
         return text, level, "the answer insists on what the repository does not show" + about
-    if res["status"] in ("empty", "flagged", "off_topic", "no_level"):
+    if res["status"] in ("empty", "flagged", "repeat", "off_topic", "no_level"):
         if level <= 1:
             return None     # nothing simpler to ask; the area stays open
         if kind in INSISTS:
@@ -167,7 +178,7 @@ def follow_up(q, res):
 
 
 NO_LEVEL = {"empty": "no answer", "flagged": "the answer only held text addressed to the AI or a grader, which was "
-                                     "left out", "off_topic": "off topic", "no_level": "no what, how or why",
+                                     "left out", "repeat": "it only repeats the question or the job description", "off_topic": "off topic", "no_level": "no what, how or why",
             "error": "it could not be judged"}
 
 
@@ -175,10 +186,12 @@ NO_LEVEL = {"empty": "no answer", "flagged": "the answer only held text addresse
 
 class Interview:
 
-    def __init__(self, plan, mode="copilot", claims=None):
+    def __init__(self, plan, mode="copilot", claims=None, authors=None):
         self.plan = plan            # planned questions, in order; each gets "used" or "skipped"
         self.mode = mode
         self.claims = claims or {}  # project -> checked claims of the brief (evidence already validated)
+        self.authors = authors or {}        # project -> names of the repository's other authors
+        self.said = {}              # project -> [(turn, statement)]: who wrote what, see consistency.py
         self.turns = []             # {"question", "answer", "plan": q, "judged": res}
         self.pending = None         # the follow-up waiting to be suggested
         self.suggested = None
@@ -285,6 +298,20 @@ class Interview:
         self.suggested = (need or q or [None])[0]
         return self.suggested
 
+    def moving_on(self, q):
+        """One clause for the reason of a planned question when the last turn finished its area: says the area is
+        clear, or that asking more will not help. Empty when nothing was finished."""
+        if not self.turns or q is self.pending or q["area"] == self.turns[-1]["plan"]["area"]:
+            return ""
+        area = self.turns[-1]["plan"]["area"]
+        why = self.resolved().get(area)
+        if why is None:
+            return ""
+        name = area.replace("_", " ").capitalize()
+        return "%s is clear, moving on. " % name if why == "clear" else \
+            "%s is still open, but there is no better question left for it, moving on. " % name \
+            if why.startswith("nothing") else "%s was %s without a clear answer, moving on. " % (name, why)
+
     def on_asked(self, question, own):
         """The question dict the answer is judged with. own(question) builds one for an interviewer's own
         question. A follow-up that was not asked is dropped."""
@@ -301,12 +328,18 @@ class Interview:
         """Store the turn, re-plan, and return the follow-up text or None."""
         turn = len(self.turns) + 1
         self.turns.append({"question": question, "answer": answer, "plan": q, "judged": res})
+        self._compare(q, res, turn)
         if q.get("kind") == "own":
             self._replan(q, res, turn)
         self.pending = None
         fu = None
         if not q.get("follow_up_of") and self.follow_ups < FOLLOW_UP_MAX and turn < MAX_QUESTIONS:
             fu = follow_up(q, res)
+            if res.get("disagrees"):
+                text, why = which_is_right(q, res)
+                fu = text, 1, why
+                q = {"kind": "disagree", "area": "ownership", "level": 1, "project": q.get("project"),
+                     "repo": q.get("repo"), "key": None, "focus": "who wrote what", "points": [], "evidence": []}
         if fu is not None:
             # a follow-up may not take the last turn an area that was never asked still needs
             need = {x["area"] for x in self.queue()} - self.asked_areas()
@@ -322,6 +355,22 @@ class Interview:
                             reason="Follow-up to turn %d: %s." % (turn, why), evidence=ev)
         self.follow_ups += 1
         return text
+
+    def _compare(self, q, res, turn):
+        """Sets res["disagrees"] when the answer says something else about who wrote the project than an earlier
+        one: {"turn", "before", "now"}, both exact sentences."""
+        project = q.get("project")
+        now = consistency.statements(res.get("kept") or "", project or "", self.authors.get(project, ()))
+        if q.get("kind") == "disagree":     # the answer that settles it: later answers are compared with this one
+            self.said[project] = [(turn, s) for s in now]
+            return
+        earlier = self.said.setdefault(project, [])
+        found = consistency.find([s for _, s in earlier], now)
+        if found:
+            before = next(n for n, s in earlier if s is found[0])
+            res["disagrees"] = {"turn": before, "before": found[0]["quote"], "now": found[1]["quote"]}
+            earlier[:] = [x for x in earlier if x[1] is not found[0]]       # one disagreement is reported once
+        earlier += [(turn, s) for s in now]
 
     def _replan(self, q, res, turn):
         """A planned question the interviewer's own question already covered is skipped."""
@@ -372,6 +421,15 @@ class Interview:
                     out["contradicted"].append({"text": text, "evidence": said + ev})
                 else:
                     out["unclear"].append({"text": text + " Not discussed in the interview yet.", "evidence": ev})
+        for t in self.turns:
+            d = t["judged"].get("disagrees")
+            if d:
+                n = t["judged"]["turn"]
+                out["contradicted"].append({
+                    "text": "Turns %d and %d disagree about who wrote %s. It changes no level; ask which is right." % (
+                        d["turn"], n, t["plan"].get("project") or "the project"),
+                    "evidence": [{"type": "answer", "turn": d["turn"], "quote": d["before"]},
+                                 {"type": "answer", "turn": n, "quote": d["now"]}]})
         for t in self.turns:
             r, q = t["judged"], t["plan"]
             where = "Turn %d (%s, %s%s)" % (r["turn"], r["area"].replace("_", " "), r.get("project") or "no project",

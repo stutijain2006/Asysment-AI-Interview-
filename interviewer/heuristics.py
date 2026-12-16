@@ -562,6 +562,19 @@ JUDGE_MATCH_MIN_WORDS = 2
 # an answer to a history question that states a point of the commit message shows at least this level (how it
 # works), whatever the yes/no fields say: content, not wording (day 17: nervous answers lost their levels)
 JUDGE_MATCH_LEVEL = 2
+# a sentence of the answer that only gives back what the candidate was handed (the question, the job description line
+# behind it) is not judged: at least JUDGE_REPEAT_MIN content words, and this share of them in the given text. Found
+# after day 20: "The job asks for SQL: ..." got level 3 for SQL, on the T4 too, and with the keyword judge the
+# question read back got a level on 183 of 188 tries. In the 238 real persona answers one sentence reaches 80%
+# (a reader's list of the order statuses); every copy is at 100%. The rest of the answer is judged as if the repeat
+# was not there, so a candidate who says the question again before answering loses nothing.
+JUDGE_REPEAT_SHARE = 0.8
+JUDGE_REPEAT_MIN = 3
+# an answer against the earlier ones (consistency.py): "I wrote X" and "my friend wrote Y" are about the same thing
+# when more than this share of the content words of the shorter one is in the other. Half is not enough: "the tests
+# of the parser" and "the tests of the store" share one of two words. "All of it is mine" disagrees with any part
+# being someone else's.
+DISAGREE_SHARE = 0.5
 # keyword judge, on topic: at least two and at least this share of the answer's content words are in the question,
 # the record or the code the answer is closest to (the JUDGE_KEYWORD_CHUNKS best chunks of the project). Day 17:
 # with "two words of the one code block shown" the answer about the mess food was on topic ("new", "since") and a
@@ -803,7 +816,8 @@ HEURISTICS = [
      "value": {"levels": "1 what, 2 how, 3 why, 4 extend", "cap": "the level of the question asked",
                "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS,
                "history_only_min_words": HISTORY_ONLY_MIN_WORDS, "second_how_words": JUDGE_SECOND_HOW_WORDS,
-               "insists_claim_words": INSISTS_CLAIM_WORDS},
+               "insists_claim_words": INSISTS_CLAIM_WORDS, "repeat_share": JUDGE_REPEAT_SHARE,
+               "repeat_min_words": JUDGE_REPEAT_MIN},
      "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
             "how to extend; is it on topic) and says which record items the answer states; an item counts only "
             "when the answer shares at least %d content words with it beyond the question's own words. For a "
@@ -819,8 +833,11 @@ HEURISTICS = [
             "message shows at least level %d (up to the question's), whatever the yes/no fields say: content, "
             "not wording. Points of the message with at least %d content word that no file of the final repository "
             "has (code, comments, tests, docs) are marked history-only, and so are the matches that share such a "
-            "word: the report needs one of those for Author. Grammar, fluency and length are not judged."
-            % (JUDGE_MATCH_MIN_WORDS, JUDGE_SECOND_HOW_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS)},
+            "word: the report needs one of those for Author. A sentence with at least %d content words, %d%% of them from "
+            "the question or the job description line it is about, only gives those back and is not judged. Grammar, "
+            "fluency and length are not judged."
+            % (JUDGE_MATCH_MIN_WORDS, JUDGE_SECOND_HOW_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS,
+               JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE * 100)},
     {"name": "keyword_judge",
      "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "on_topic_share": JUDGE_KEYWORD_ON_SHARE,
                "code_chunks": JUDGE_KEYWORD_CHUNKS, "slow_seconds": JUDGE_SLOW_SECONDS},
@@ -843,6 +860,13 @@ HEURISTICS = [
             "same commit). The follow-up asks about a name of the project's code the answer used (a file, or a "
             "function or class name written as code) when the question did not give it, so it follows the answer "
             "instead of repeating a template; without one it is the template for what is missing." % FOLLOW_UP_MAX},
+    {"name": "earlier_answers",
+     "value": {"same_thing_share": DISAGREE_SHARE, "compared": "who wrote it: me, me alone, somebody else"},
+     "why": "Each answer is compared with the earlier ones about the same project: one sentence that says the "
+            "candidate wrote something and another that says somebody else did disagree when more than %d%% of the "
+            "content words of the shorter one are in the other, or when the first one claims all of the project. Both "
+            "sentences are quoted in the feedback and the notes, and one follow-up asks which is right. It changes no "
+            "level and no verdict: a correction may be honest." % (DISAGREE_SHARE * 100)},
     {"name": "ai_only_stop",
      "value": {"area_clear_min_level": AREA_CLEAR_MIN_LEVEL, "area_tries": AREA_TRIES, "must_ask": list(MUST_ASK),
                "no_answer_stop": NO_ANSWER_STOP},
@@ -1019,6 +1043,8 @@ SOURCES = {
                      "persona runs of day 17: the off-topic text reaches 25% at most, fluent and nervous answers "
                      "33% at least (doc/personas.md).",
     "follow_ups": "3 of the 10 turns are left free by the plan (7 planned questions).",
+    "earlier_answers": "Fixed patterns written for this system; share checked on the persona answers (fluent, nervous, "
+                       "copier: no pair of honest answers disagrees) and on written pairs (doc/interview.md).",
     "ai_only_stop": "First guesses checked on the AI-only persona runs (doc/ai_only.md) and on the 60 persona "
                     "interviews of day 17: all ended on their own after 4 to 10 questions (the empty ones after "
                     "%d empty answers, as set), and in those with answers every project with a repository was asked "

@@ -598,6 +598,11 @@ def heuristics(ctx, sigs, verdicts, skill, fits):
                   "%d answer patterns, one sentence at a time" % len(ANSWER_INJECTION),
                   "text addressed to the AI or a grader was left out" if flagged else "none found",
                   "answer injection"))
+    found = [(r["disagrees"]["turn"], r["turn"]) for r in rs if r.get("disagrees")]
+    out.append(_h("earlier_answers", ", ".join("turns %d and %d" % x for x in found) or "no pair found",
+                  "same thing: more than %d%% of the words" % (100 * BY_NAME["earlier_answers"]["value"][
+                      "same_thing_share"]), "disagree about who wrote it" if found else "none disagree",
+                  "earlier answers"))
     out.append(_h("follow_ups", plural(ctx["follow_ups"], "follow-up"), FOLLOW_UP_MAX,
                   "%s of %d used" % (ctx["follow_ups"], FOLLOW_UP_MAX), "follow-ups"))
     planned = ctx["plan"]
@@ -612,7 +617,9 @@ def heuristics(ctx, sigs, verdicts, skill, fits):
                                                        ctx.get("stop") or "no stop reason recorded"),
                       "areas clear at level %d, %d tries per area, 4 empty answers in a row" % (
                           AREA_CLEAR_MIN_LEVEL, BY_NAME["ai_only_stop"]["value"]["area_tries"]),
-                      "ended on its own" if ctx.get("stop") else "ended at the question limit", "AI-only stop"))
+                      "ended on its own" if ctx.get("stop") else "ended at the question limit"
+                      if len(turns) >= BY_NAME["follow_ups"]["value"]["max_questions"] else "ended from outside before that",
+                      "AI-only stop"))
     for p, v in verdicts:
         out.append(_h("project_verdict", "%s: %s" % (p["name"], v["why"]),
                       "Not Author: %s; Author: %d confirmed answer at level %d+" % (
@@ -669,6 +676,12 @@ def summary(verdict, verdicts, skill, fits, sigs, ctx):
         parts.append("%s contradicted by the repositories (%s)." % (
             plural(len(contra), "resume claim is", "resume claims are"),
             "; ".join('%s: "%s"' % (n, _short(c["claim"], 60)) for n, c in contra[:4])))
+    for t in turns:
+        d = t["judged"].get("disagrees")
+        if d:
+            parts.append("Turns %d and %d disagree about who wrote %s: \"%s\" and \"%s\"; no level or verdict was "
+                         "changed for it." % (d["turn"], t["judged"]["turn"], t["plan"].get("project") or "the project",
+                                              _short(d["before"].rstrip("."), 80), _short(d["now"].rstrip("."), 80)))
     notes = []
     for p in ctx["projects"]:
         sig = sigs.get(p["name"])

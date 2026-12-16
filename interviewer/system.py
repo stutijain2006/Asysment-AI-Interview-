@@ -8,6 +8,7 @@ in a new process, and sorts the finished reports (ranker.py).
 """
 
 import os
+import re
 import sys
 import time
 
@@ -159,10 +160,24 @@ class Interviewer:
         self.checker.clean_brief(reply)
         self.judge = judge.Judge(self.llm, brief.redactor(self.resume), self.repos, self.index,
                                  projects=self.projects)
-        self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects})
+        self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects},
+                                         self._other_authors())
         self.brief_calls = list(writer.calls)
         log("start: %.1f s, LLM calls: %s, %s" % (time.time() - started, writer.calls or "none", llm.peak_ram()))
         return reply
+
+    def _other_authors(self):
+        """{project: names of the people other than the candidate who committed to its repository}."""
+        out = {}
+        for p in self.projects:
+            facts = self.forensics.get(p["repo"])
+            if facts is None or self.resume is None:
+                continue
+            mine = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
+            own = {w.lower() for a in facts["authors"] if a["id"] in mine for n in a["names"] for w in n.split()}
+            out[p["name"]] = sorted({w.lower() for a in facts["authors"] if a["id"] not in mine for n in a["names"]
+                                     for w in re.findall(r"[^\W\d_]{3,}", n)} - own)
+        return out
 
     def _plan(self, brief_projects, by_name):
         """The interview plan from the question bank; every question's evidence checked."""
@@ -309,7 +324,7 @@ class Interviewer:
             if self.mode == "copilot":
                 reason += " Ask your own question or end the interview."
             return {"question": None, "reason": reason}
-        out = {"question": nxt["question"], "reason": nxt["reason"], "area": nxt["area"],
+        out = {"question": nxt["question"], "reason": self.state.moving_on(nxt) + nxt["reason"], "area": nxt["area"],
                "project": nxt["project"]}
         if nxt["evidence"]:
             out["evidence"] = nxt["evidence"]
@@ -353,6 +368,13 @@ class Interviewer:
                                                                 "follow-up %d" % turn)
             log(self.state.pending["reason"])
         self.current_question, self.current = None, None
+        d = res.get("disagrees")
+        if d:
+            res["assessment"] += " It disagrees with turn %d about who wrote it: \"%s\"." % (
+                d["turn"], judge.clip(d["before"], 120).rstrip("."))
+            quotes = [{"type": "answer", "turn": turn, "quote": d["now"]},
+                      {"type": "answer", "turn": d["turn"], "quote": d["before"]}]
+            res["evidence"] += [e for e in self.checker.clean(quotes, "turn %d" % turn) if e not in res["evidence"]]
         reply = {"assessment": res["assessment"], "follow_up": follow_up}
         if res["evidence"]:
             reply["evidence"] = res["evidence"]

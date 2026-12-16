@@ -122,3 +122,21 @@ and the ranking: no problems. T4 run (Colab, 2026-12-14, `runs/t4_issue4/`): the
 a name, persona eval 492 of 495, judge eval 23 of 23 (doc/personas.md).
 
 Limit: only a name, not a phrase: an answer that says "the lock on the order service" in words gets the template.
+
+## 2026-12-16: moving on, and answers that disagree
+
+- The reason of a suggestion says when the area before it is done ("Understanding is clear, moving on. ..."),
+  `Interview.moving_on`.
+- An AI-only report said "ended at the question limit" also when the interview was ended from outside before it.
+- **Answers that disagree** (`interviewer/consistency.py`): each answer was judged only against its own question, so "I
+  wrote all of it myself" and later "my friend wrote settle.py" both passed unnoticed. Now statements about who wrote
+  something are compared with the earlier ones about the same project. When they disagree, the feedback and the notes
+  quote both, one follow-up asks which is right, and the report's summary names the turns. The answer to that follow-up
+  settles it. No level and no verdict changes: a correction may be honest.
+
+It is fixed English patterns, no model, and only about who wrote what. Two statements are about the same thing when more
+than half of the content words of the shorter one are shared (`DISAGREE_SHARE`), or when the first claims everything.
+Checked on 13 written pairs in both orders (tests/test_consistency.py) and on every pair of answers about one project
+in the persona files (fluent, nervous, assisted: 3,144 pairs), where none is reported. The first version reported one
+honest pair there ("I have not built it", about a planned cache, against "I wrote it alone"), so "I did not write"
+counts only in a sentence that names somebody else. Two different reasons for the same change are not noticed.

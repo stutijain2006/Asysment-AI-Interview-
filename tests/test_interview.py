@@ -105,6 +105,20 @@ class FollowUpTest(unittest.TestCase):
         self.assertIsNone(follow_up(fix, res(1, fix, 2, matches=["R1"])))
 
 
+class MovingOnTest(unittest.TestCase):
+
+    def test_reason_says_when_an_area_is_clear(self):
+        state = Interview(plan())
+        for level in (1, 2):
+            run_turn(state, lambda t, c: res(t, c, level))
+        s = state.next()
+        self.assertEqual(s["area"], "ownership")
+        self.assertEqual(state.moving_on(s), "Understanding is clear, moving on. ")
+        # within an area, and for a follow-up, there is nothing to announce
+        self.assertEqual(Interview(plan()).moving_on(s), "")
+        self.assertEqual(state.moving_on(dict(s, area="understanding")), "")
+
+
 class InterviewTest(unittest.TestCase):
 
     def test_follow_up_is_suggested_next_and_judged_on_the_parent(self):
