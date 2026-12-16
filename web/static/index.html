@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Interviewer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#/">AI Interviewer</a>
+  <nav>
+    <a href="#/" data-nav="home">Interviews</a>
+    <a href="#/job" data-nav="job">Find candidates</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1"></main>
+<dialog id="source" aria-labelledby="source-title">
+  <div class="source-head"><h2 id="source-title"></h2><button type="button" class="quiet" id="source-close">Close</button></div>
+  <div id="source-body"></div>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>
