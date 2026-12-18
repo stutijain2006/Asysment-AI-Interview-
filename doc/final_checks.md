@@ -88,3 +88,16 @@ Run in the working folder, before a commit.
 - After the fixes, without a GPU: unit tests 300 (1 skipped), all evals as before, the image built again and the 30 runs
   through it valid; `rank` twice, identical. None of the 52 placeholder answers in them gets a level.
 - Not run: the two fixes on a T4, and the image on any GPU.
+
+## 2026-12-18: the two fixes on a T4
+
+- **T4 run** (Colab, commit `4aa1b72`, `runs/t4_day1216b/`): 30 of 30 harness runs valid with the model, no limit missed
+  (doc/latency.md); judge eval 23 of 23 four times, identical; persona eval 492 of 495 as before; echo eval 296 of 296
+  (295 before). `rank`: 03, 01, 02, 04, 06, 05.
+- None of the 31 "(no more answers ...)" turns in the 30 runs gets a level now (21 of 33 before). That is why 04 lost its
+  Design reasoning 3 and fell below 02 (0.50 points, was 1.20).
+- Answers that say nothing, with the model (`scripts/nothing_eval.py --judge llm`, 69 questions): 1630 of 1656. The 12
+  answers the word list was made with: 827 of 828. The 12 written after it: 803 of 828. 19 of the 26 misses are level 1,
+  7 are level 2, all from the model (doc/judge.md).
+- Not run: the image on any GPU (sent to a machine with an NVIDIA GPU, `scripts/gpu_docker_check.sh`).
+

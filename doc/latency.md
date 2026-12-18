@@ -242,3 +242,27 @@ where the first evaluated hundreds, and on a GPU that can round differently. On 
 last bit. A whole interview repeats exactly either way (the same calls in the same order), but the level of an answer
 could depend on the question before it. `LLM.chat` now forgets the previous call first. The cost should be about 0.15 s
 a call on the T4 (the first of each pair took 1.03 s on average, the second 0.88 s); to be confirmed there.
+
+### The same run after the two fixes (2026-12-18)
+
+Commit `4aa1b72`, the same Colab T4 and script (`runs/t4_day1216b/`). Slowest call over the runs of each candidate:
+
+| candidate | runs | `start` (600 s) | `record` (20 s) | peak RAM MB |
+| --- | --- | --- | --- | --- |
+| candidate_01 | 4 | 9.7 | 1.47 | 925 |
+| candidate_02 | 4 | 15.6 | 2.22 | 917 |
+| candidate_03 | 4 | 9.1 | 2.15 | 917 |
+| candidate_04 | 4 | 13.0 | 1.54 | 916 |
+| candidate_05 | 4 | 14.5 | 2.19 | 920 |
+| candidate_06 | 4 | 14.1 | 2.37 | 919 |
+| own_01 | 1 | 13.5 | 0.02 | 914 |
+| own_02 | 1 | 12.1 | 0.01 | 910 |
+| own_03 | 1 | 10.9 | 0.01 | 910 |
+| own_04 | 1 | 11.1 | 0.01 | 905 |
+| own_04_clean | 1 | 5.8 | 0.01 | 898 |
+| own_05 | 1 | 5.8 | 0.01 | 898 |
+
+`suggest`, `asked`, `notes` and `report` at most 0.04 s. All 30 valid, no limit missed; peak VRAM 3,853 MiB. The own
+candidates' runs only answer with placeholders, which now get no level without a model call, so `record` is 0.01 s. A
+judge call with the model now takes 1.58 s on average in these runs (1.30 s before), so starting each call fresh costs
+about 0.3 s, a little more than the 0.15 s expected. The persona eval: `record` 1.33 s mean, 3.04 s max (1.11 and 2.89).

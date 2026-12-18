@@ -256,6 +256,11 @@ Word matching also needs two on-topic words that are not such talk ("time", "nex
 - `scripts/nothing_eval.py`, word matching: 828 of 828 for the 12 answers the list was made with (755 before), 800 of 828
   for 12 written after it.
 - The same with the model (on CPU, 8 questions of candidates 04 and 06): 96 of 96 for the first 12, 93 of 96 for the later 12; the
-  others got level 1, none more. Not run on a T4 yet.
+  others got level 1, none more.
+- On the T4 (2026-12-18, all 69 questions of the 12 candidates, `runs/t4_day1216b/nothing/`): 827 of 828 for the first
+  12, 803 of 828 for the later 12. Of the 26 misses, 19 are level 1 and 7 are level 2. Five of those level 2s are on one
+  claim question of own_02, one each on own_01 (own commit) and own_03 (decision). The answers missed most: "I would have
+  to open my laptop and check" (10), "Hmm, let me think... no, I have no memory of that" (5), "Basically it does what it is
+  supposed to do" (6). In the 30 T4 harness runs, none of the 31 placeholder turns gets a level (21 of 33 before).
 
 Still open: an empty answer with one everyday word that the project also has ("memory", "open") can get a level.
