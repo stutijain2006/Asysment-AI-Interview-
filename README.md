@@ -1,160 +1,167 @@
-# Starter kit
+# AI Interviewer
 
-This is the starter kit for the AI interviewer problem statement. Read the problem statement for challenge detail. 
+An interviewer that has actually read the candidate's code before the interview starts.
 
-## What is in the kit
+You give it a resume, the git repositories of the projects on that resume, a job description and the
+build results. It works out what the candidate really did in each project, asks them about it, judges
+the answers against the code and the commit history, and writes a report with a verdict per project.
+It can also rank several candidates for the same job.
 
-| Path | What it is |
-| --- | --- |
-| `examples/` | A minimal example system, as a notebook and as a Docker container, a demo interview script, and the JSON files of one real run. | 
-| `candidates/` | Six fabricated candidates: resume, repositories, job description and build results. | 
-| `docs/` | The documents listed under "What to read next". |
-| `harness/` | The harness: the text interface between the interviewer and your system. Python standard library only. | 
-| `ranking/` | One job description that fits all six sample candidates, for ranking them. | 
-| `schemas/` | JSON Schemas for every reply. | 
+It runs offline on a single T4 GPU with a small local model (Qwen3-4B). Nothing is sent to any API.
 
-## What you do
+## The idea behind it
 
-1. Copy the example: `examples/notebook/minimal_copilot.ipynb` for a notebook submission, or `examples/docker/` for a Docker submission.
-2. Replace the seven methods (`start`, `suggest`, `asked`, `record`, `notes`, `report`, `rank`) with your own system.
-3. Run it on the sample candidates with the harness and read what the harness prints.
+Most interviews about projects (human or AI) ask things like "explain this function" or "what does
+this project do". Someone who copied the project, or pasted it into a chatbot the night before, can
+answer those just fine. The final code tells you *what* was built. It doesn't tell you *why* it
+changed, how a bug was noticed, or what the project looked like before a big commit. That part is
+hard to fake if you didn't write it.
 
-The example system is a format example only. 
+So most questions here come from the git history: the candidate's own bug fixes, reverts, design
+decisions and commit messages. The answer is then checked against what the history says, not
+against how confident it sounds.
 
-## What the harness does
+The second idea is that the model never decides anything on its own. It reads an answer and suggests
+a level and which points matched. The verdicts, skill levels and the ranking come from plain rules in
+code, and every threshold is written down with the reason it has that value
+(`interviewer/heuristics.py`). When the evidence is thin the answer is Inconclusive, because
+calling a real author a cheater is a much worse mistake than missing one.
 
-The harness runs one interview with your system, in copilot mode (with an interviewer) or in AI-only mode (without one). It calls the methods, checks the format of every reply, checks that every evidence object points at something that exists, and measures time.
+## What happens, step by step
 
-**The harness is to validate the format of the system.**
+Before the interview (`start`), for each project the system:
+- reads the repository: who wrote which lines, commits that dump a finished project in one go,
+  credits that were removed later, and text in the repo that tries to talk to an AI grader
+- checks every resume claim ("built the whole backend", "95% test coverage", "used Redis") against
+  the code and the history, and marks it verified, shared or contradicted
+- reads the build log and says whether a failure is the code's fault, the environment's or a
+  missing file
+- scores how relevant the project is to each requirement of the job
+- writes a short brief for the interviewer. The model writes it, but every sentence must point to a
+  fact that was found, and sentences that don't are dropped
+- plans about 7 questions, each with the evidence it came from
 
-No ground truth is provided for the sample candidates. How you test your system is part of the challenge. The final evaluation uses different candidates and repositories.
+During the interview, in copilot mode, it suggests the next question and why, judges each answer (a
+level from 1 to 4, or none), keeps live notes, and asks a follow-up when an answer is vague. If the
+interviewer asks their own question instead, the answer is judged against that question. In AI-only
+mode it asks the questions itself and decides when it has heard enough.
 
-## Requirements
+The report gives a verdict per project (Author, Inconclusive or Not Author), skill levels, and a
+score for every requirement of the job. Each line points to a moment in the conversation and to the
+code or commit behind it.
 
-- Python 3.9 or newer.
-- `git` on the PATH. The harness uses git to unpack the candidate repositories.
-- Linux or macOS, which includes Kaggle and Colab. You can build your system on a Windows computer too: run the harness in Kaggle, in Colab, or in WSL. Running the harness directly in PowerShell or Command Prompt is not supported.
-- Docker, only if you submit a Docker container.
+For ranking, Authors come first, then Inconclusive, then Not Author, and inside each group it goes by
+job fit. Each position gets a one-line reason, and the same runs always give the same
+ranking.
 
-Run the commands in this file from the kit folder. The commands use `python3`. If your machine calls it `python`, use that.
+If there is no GPU, the model is skipped: the brief uses templates and the judge falls back to word
+matching. It is weaker but everything still runs.
 
-## Run the example
+## Why Qwen3-4B
 
-Each way below runs the example system on `candidates/candidate_01` with the demo script. The run prints the brief, three turns, the report and the harness result. The harness result must look like this:
+I tried three models on the same judging prompt. A 3B coder model scored an answer higher than it
+deserved and made up the points it matched. A 7B coder model gave a low level to a good but informal
+answer from the real author, which is exactly the false accusation I want to avoid, and it was also
+the slowest. Qwen3-4B (Q4_K_M,
+through llama.cpp) got it right and uses under 4 GB of the T4's 16 GB. It runs at temperature 0
+with a fixed seed, and its output is forced into a JSON schema, so the same input gives the same
+reply.
 
-```text
-=== Harness result ===
-No problems found in the replies.
-The harness checks formats, evidence and time limits only. It does not score a system: a run without problems means the format is right, nothing more.
-Exit code: 0
-Files saved in: <run folder>
+## Running it
+
+Python 3.10 or newer. Set up once:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+sh scripts/get_model.sh
 ```
 
-### Plain Python
+The easiest way to try it is the web page, where you pick a candidate and either type the answers
+yourself or replay the test answers:
 
-Your system is a Python class with the seven methods:
-
-```bash
-python3 -m harness run --class examples/docker/copilot.py:MinimalCopilot --script examples/scripts/demo_script.json
+```sh
+.venv/bin/python -m web          # then open http://localhost:8000
 ```
 
-### Kaggle notebook
+With the organisers' harness, one interview:
 
-1. Add the kit folder to the notebook as a Kaggle dataset.
-2. Upload `examples/notebook/minimal_copilot.ipynb` to Kaggle as a new notebook.
-3. Set the accelerator to a T4 GPU.
-4. Run all cells.
+```sh
+python3 -m harness run --cmd ".venv/bin/python main.py" --candidate candidates/candidate_01
+```
 
-### Google Colab notebook
+The submitted version is the Docker image. The model and all packages are baked in, and it needs
+no network at run time. The first build takes a while because llama.cpp is compiled with CUDA.
 
-1. Open `examples/notebook/minimal_copilot.ipynb` in Colab.
-2. Copy the kit folder to `/content/starter-kit`.
-3. Set the runtime type to a T4 GPU.
-4. Run all cells.
-
-### Docker
-
-Build the example image from inside `examples/docker/`, then run it through the harness:
-
-```bash
-cd examples/docker
+```sh
 docker build -t submission .
-cd ../..
-python3 -m harness run --docker-image submission --script examples/scripts/demo_script.json
+python3 -m harness run --docker-image submission --gpus all --candidate candidates/candidate_01
 ```
 
-The first build downloads the pinned Python base image and installs git.
+All the other commands (ranking, every test and evaluation script) are listed in
+[doc/README.md](doc/README.md).
 
-While you develop, you can skip the image and run the same program directly:
+## How it was tested
 
-```bash
-python3 -m harness run --cmd "python3 examples/docker/copilot.py" --script examples/scripts/demo_script.json
-```
+The six sample candidates were not enough to break anything, so I made more test material:
 
-Without `--script` the interview is interactive: you type the questions and the answers yourself. To use another candidate, add `--candidate candidates/candidate_02`.
+- Six extra candidates (`tests/candidates/`), each built to trip a specific rule: a copied
+  project with the credit removed, a group project where the resume says "sole developer", honest
+  projects whose builds fail for odd reasons, a repo full of text aimed at AI graders, and an
+  honest candidate who looks like a copier on purpose.
+- Six kinds of answers for every project: fluent, nervous (same facts, broken
+  English), assisted (has the code and an AI tool but not the history), injected (tries to
+  instruct the grader), off-topic and empty.
+- A bias swap: the same answers with a different name, college and city must give the same result.
+- Answers that just repeat the question back, and answers that say nothing at all.
 
-## The two modes and ranking
+Results on a Colab T4 (18 December 2026):
 
-For AI-only mode, add `--mode ai_only` (the default is `--mode copilot`). There is no interviewer: every suggested question is asked as it is, you type only the candidate's answers, and your system ends the interview by suggesting no further question.
-
-```bash
-python3 -m harness run --class examples/docker/copilot.py:MinimalCopilot --mode ai_only
-```
-
-To rank, interview several candidates for the same job description and then rank the runs. `ranking/job_description.md` fits all six samples:
-
-```bash
-python3 -m harness run --class examples/docker/copilot.py:MinimalCopilot --candidate candidates/candidate_01 --job-description ranking/job_description.md --script examples/scripts/demo_script.json --out runs/rank-01
-python3 -m harness run --class examples/docker/copilot.py:MinimalCopilot --candidate candidates/candidate_03 --job-description ranking/job_description.md --script examples/scripts/demo_script.json --out runs/rank-03
-python3 -m harness rank --class examples/docker/copilot.py:MinimalCopilot --runs runs/rank-01 runs/rank-03 --out runs/ranking
-```
-
-## Limits
-
-| Limit | Value |
+| check | result |
 | --- | --- |
-| Preparation (`start`) | 10 minutes per candidate |
-| Ranking (`rank`) | 10 minutes |
-| Every other method | 20 seconds |
-| Questions per interview | at most 10, counting both suggested questions and the interviewer's own questions |
+| verdicts in 60 persona interviews | 120 of 120 right, no false accusation, no false author |
+| judge test set | 23 of 23, four runs, identical |
+| interview start (limit 600 s) | 15.6 s at most |
+| judging one answer (limit 20 s) | 2.4 s at most |
+| ranking 6 candidates | 0.12 s |
+| memory | about 0.9 GB RAM, 3.9 GB VRAM |
 
-The evaluation machine is equivalent to a free Kaggle GPU session: 1 NVIDIA T4 GPU with 16 GB VRAM, and 30 GB RAM.
+The bias swap was run without the model (word matching): 250 of 250 the same.
 
-## How submissions are run
+## Where it still falls short
 
-You can submit in one of three forms. All three are judged the same way.
+- Nervous candidates sometimes get one level lower than the same facts said fluently (17 of 20 get
+  the same levels).
+- A vague dodge like "I would have to open my laptop and check" occasionally gets level 1, and
+  rarely level 2 (26 times in 1656 tries).
+- The injection and wording patterns are English only.
+- A skill level is the best single answer in that area, so one lucky answer can set it.
 
-1. **Kaggle notebook:** a shared Kaggle notebook link, set to a T4 GPU or GPUs.
-2. **Google Colab notebook:** a shared Colab notebook link, set to a T4 GPU.
-3. **Docker container:** a Dockerfile in your repository.
+The first one bothers me the most, since judging how someone talks instead of what they know is the
+exact unfairness this project is meant to avoid. Everything I know is broken is written down in the
+notes, with the numbers.
 
-### Notebooks
+## Bonus: finding candidates
 
-During evaluation your notebook is run from the first cell to the last without changes. The candidate, the interview script, the mode and the output folder are supplied from outside, through environment variables. The last cell of your notebook must therefore be exactly this, with your own class name:
+`scout/` is a separate program and the only part that uses the internet. Given a job description,
+it first decides whether the description is too vague to search with (it refuses a "rockstar
+developer, passionate team player" ad, and says why). Otherwise it pulls out the must-have and
+nice-to-have requirements, searches public GitHub repositories, and checks each account with the
+same code reading the interviews use: did this person really write the code, and does the code show
+the skill? It stores no names or e-mail addresses and contacts nobody. Details and what GitHub's
+terms allow are in [doc/scout.md](doc/scout.md).
 
-```python
-from harness import run
-run(MyCopilot())
-```
+## What's where
 
-Do not pass a `candidate`, `script` or `mode` argument in that cell: it would override what is supplied from outside. The same cell is also used for the ranking, so your class needs a working `rank` method.
-
-### Docker containers
-
-The Dockerfile must be at the root of your repository. The example lives in `examples/docker/`, so copy `Dockerfile` and `copilot.py` to the root of your repository when you start from it. The image is built with this command:
-
-```text
-docker build -t submission .
-```
-
-The deliverables (repository, latency report, `RESEARCH.md`, `SOLUTION.md`) are listed in the problem statement.
-
-## What to read next
-
-| Document | Read it when |
+| folder | what |
 | --- | --- |
-| [docs/PROTOCOL.md](docs/PROTOCOL.md) | You write your seven methods: what each one receives, the order of the calls, the two interview modes, ranking, and how to connect. |
-| [docs/REPORT_FORMAT.md](docs/REPORT_FORMAT.md) | You build your replies: the fields of the brief, suggestion, feedback, notes and report, and the evidence rules. |
-| [docs/SAMPLES.md](docs/SAMPLES.md) | You look at the sample candidates or make your own. |
-| [docs/REFERENCE.md](docs/REFERENCE.md) | You need a detail: options, run outputs, the latency report, exit codes, errors, troubleshooting. |
-| `examples/sample_run/` | You want to see real replies: every request and reply of one interview. |
+| `interviewer/` | the system itself |
+| `main.py` | entry point for the harness and Docker |
+| `web/` | the web page (not part of the image) |
+| `scout/` | the bonus candidate search |
+| `tests/`, `scripts/` | unit tests, test candidates and answers, evaluation scripts |
+| `doc/` | notes on every part: how it works, how it was tested, the numbers |
+
+`harness/`, `docs/`, `examples/`, `candidates/`, `ranking/` and `schemas/` come from the organisers'
+starter kit.
+
+RESEARCH.md and SOLUTION.md cover the research behind this and the reasoning for the design.
