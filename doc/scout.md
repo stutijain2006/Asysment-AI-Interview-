@@ -12,8 +12,9 @@ Code: `scout/jdcheck.py` (vague or not, requirements), `scout/search.py` (GitHub
 `scout/github.py` (API client), `scout/verify.py` (checks each account), `scout/prep.py` (the
 interview plan for a verified account), `scout/__main__.py` (the run), all thresholds with their
 reasons in `scout/rules.py` (`RULES`, also written to `requirements.json`). Tests:
-`tests/test_scout.py` (24, no network: GitHub is a fake and the repositories are the sample
-bundles). `scripts/scout_audit.py` is the tool used to check the checks by hand (below).
+`tests/test_scout.py` (28, no network: GitHub is a fake and the repositories are the sample
+bundles). `scripts/scout_audit.py` is the tool used to check the checks by hand (below). `scout/advice.py`
+says what a refused JD could ask for instead.
 
 Output in the `--out` folder: `requirements.json` (the JD check), `shortlist.json` and `shortlist.md`
 (best first, with reasons and links), `interviews/LOGIN.md` and `.json` for every verified account
@@ -30,7 +31,8 @@ any account was checked.
    skill of `CONCEPTS` such as testing, SQL, an HTTP API, debugging). The rest is kept apart as "not
    checkable in code, left to the interview", and trait words ("passionate", "team player",
    "rockstar") are named. The JD is **refused** when fewer than 2 requirements are concrete or no
-   must-have is: the search could not tell candidates apart. The reply gives every reason.
+   must-have is: the search could not tell candidates apart. The reply gives every reason, and
+   `refusal.md` proposes what the ad could ask for instead (see "Helping with a refused JD" below).
 2. **Search.** GitHub repository search, at most 3 queries, from most to least specific: the tools
    the JD names (or the search word of a skill: "api", "sql", "cache" ...), in its main language
    (the language most must-haves name; none for a JD that hires for no language), then the language
@@ -121,6 +123,35 @@ settle.
 | `scout/examples/vague_jd.md` (a "rockstar developer" ad) | refused: 0 of 1 requirements checkable, no must-have, and the traits it asks for are named (attitude, can-do, communicate, dynamic, love to code, passionate, rockstar, self-starter, team player) |
 | "Passion for coding / Team player / Python" (test) | refused: only 1 of 3 requirements checkable (Python); 2 ask for traits only |
 | "Python / SQL / Excellent communication skills" (test) | accepted; communication kept apart as not checkable |
+
+### Helping with a refused JD
+
+A refusal that only says "too vague" leaves the person who wrote the ad where they started. So a
+refused JD now also gets `refusal.md` (and the same on the web page, with a button that puts the
+draft in the box). It proposes requirements code can show, each taken from something the ad
+already says:
+
+- the requirements it has that code can show are kept, and "Docker is a plus" goes under nice to
+  have even when the parser read it as a must-have;
+- a language or tool named outside the requirements ("we build our backend in Python with
+  PostgreSQL") is moved into them. In running text a tool counts only when written as a name, so
+  "we react fast" and "express yourself" do not propose React or Express;
+- a trait with a near neighbour in code becomes that: "communicate well" becomes a README and
+  commit messages that say why, "detail-oriented" becomes tests. Only these two are used, because
+  their links were right when read by hand. "Team player" could have become "Git in a team" and
+  "problem solver" a fixed bug, but those links were mostly weak in the check above (commit counts
+  in one-person repositories, one-line fixes), so they stay with the interview;
+- when no language is named, a `[language]` line asks for one. The program does not guess it, and
+  the line names no language itself, so the draft as it is would be refused again (a first version
+  wrote "for example Python, Java or TypeScript" there, and the detectors read Python from it);
+- "modern technologies", "our tech stack" and the like are pointed out, to be replaced by the list;
+- traits nothing in code can show ("passionate", "rockstar") are listed as left to the interview.
+
+The draft is never searched with by itself: a person edits the ad and checks it again. For the
+rockstar ad the draft is `[language]` plus documentation, with eight traits left to the interview,
+and it is accepted once a language is written in. Tests: every proposed line is read by the
+detectors; the rockstar draft is refused as it is and accepted with Python; tools in the
+introduction are moved and "react" in a sentence is not.
 
 ### Two live runs (2026-12-13, no token)
 

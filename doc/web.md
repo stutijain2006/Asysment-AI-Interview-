@@ -20,7 +20,9 @@ the Docker image does not hold `web/`.
 - **One interview**: the suggested question with its reason, the answer, the level and the assessment as they come, the
   live notes next to them, the brief and the plan, then the report with its rules, checks and times. Every evidence
   label opens what it points at: the lines of the file, the commit, the resume or job line, the answer.
-- **Find candidates**: the bonus (doc/scout.md). Only this page uses the internet, and only after "Search GitHub".
+- **Find candidates**: the bonus (doc/scout.md). A job description that is too vague is refused with what it could ask
+  for instead, and a button puts that draft in the box to edit. Only this page uses the internet, and only after
+  "Search GitHub".
 
 ## How it works
 

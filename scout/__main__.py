@@ -1,7 +1,8 @@
 """python3 -m scout --jd FILE --out DIR [--offline] [--exclude FILE]
 
-1. Reads the job description: refuses it as too vague (exit 3, with the reasons), or lists its must-have and
-   good-to-have requirements.
+1. Reads the job description: refuses it as too vague (exit 3, with the reasons and DIR/refusal.md, which proposes
+   requirements code can show, from what the ad says: advice.py), or lists its must-have and good-to-have
+   requirements.
 2. Searches GitHub for public repositories that fit and groups them by account.
 3. Verifies each account by its own code (verify.py) and writes the short list, best first.
 
@@ -20,7 +21,7 @@ import json
 import os
 import sys
 
-from . import jdcheck, prep, search, verify
+from . import advice, jdcheck, prep, search, verify
 from .github import GitHub, Offline, RateLimited, log
 from .rules import RULES, SHORTLIST
 
@@ -68,13 +69,18 @@ def main(argv=None):
                     help="check every account found, not only until %d are verified (to check the checks)" % SHORTLIST)
     args = ap.parse_args(argv)
     with open(args.jd, encoding="utf-8", errors="replace") as f:
-        req = jdcheck.check(f.read())
+        text = f.read()
+    req = jdcheck.check(text)
     os.makedirs(args.out, exist_ok=True)
+    tips = advice.advise(text, req) if req["status"] == "refused" else None
     with open(os.path.join(args.out, "requirements.json"), "w", encoding="utf-8") as f:
-        json.dump(dict(req, rules=RULES), f, indent=1)
+        json.dump(dict(req, rules=RULES, advice=tips) if tips else dict(req, rules=RULES), f, indent=1)
     if req["status"] == "refused":
         log("job description refused as too vague: " + "; ".join(req["reasons"]))
-        print(json.dumps({"status": "refused", "reasons": req["reasons"]}, indent=1))
+        with open(os.path.join(args.out, "refusal.md"), "w", encoding="utf-8") as f:
+            f.write(advice.markdown(req, tips))
+        print(json.dumps({"status": "refused", "reasons": req["reasons"],
+                          "advice": os.path.join(args.out, "refusal.md"), "draft": tips["draft"]}, indent=1))
         return 3
     log("must: %s; nice: %s" % ([r["name"] for r in req["must"]], [r["name"] for r in req["nice"]]))
     exclude = set()

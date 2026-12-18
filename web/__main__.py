@@ -160,12 +160,15 @@ class App:
     # -- the bonus: a job description checked, then candidates searched on GitHub (the only part that goes online) --
 
     def check_job(self, body):
-        from scout import jdcheck
+        from scout import advice, jdcheck
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise live.Refused("Paste a job description first.")
         out = jdcheck.check(text)
-        return {k: out[k] for k in ("title", "status", "reasons", "must", "nice", "not_checkable")}
+        reply = {k: out[k] for k in ("title", "status", "reasons", "must", "nice", "not_checkable")}
+        if out["status"] == "refused":
+            reply["advice"] = advice.advise(text, out)
+        return reply
 
     def search(self, body):
         req = self.check_job(body)

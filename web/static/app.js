@@ -304,12 +304,21 @@ async function job() {
       c.shown.length ? h("ul", { class: "small" }, c.shown.map(x => h("li", { class: "wrap" }, x.name + ": ", x.links.length ? h("a", { href: x.links[0], target: "_blank", rel: "noopener noreferrer" }, x.found || "see the code") : x.found || "found", " in " + x.repo))) : null));
     found.replaceChildren(h("section", { class: "panel" }, h("h2", {}, "Candidates found"), r.stopped ? h("p", { class: "open" }, "Stopped early: " + r.stopped) : null, r.candidates.length ? h("ul", { class: "claims" }, r.candidates.map(card)) : h("p", {}, "No account fits these requirements.")));
   };
+  // a refused ad: what it could ask for instead, from what it says; the draft goes into the box to be edited, never searched as is
+  const advise = a => h("div", {}, h("h3", {}, "What it could ask for instead"),
+    h("ul", {}, a.add.map(x => h("li", { class: "wrap" }, h("b", {}, x.kind === "must" ? "Must have: " : "Nice to have: "), x.line, h("div", { class: "small soft" }, x.why)))),
+    a.vague_phrases.length ? h("ul", {}, a.vague_phrases.map(v => h("li", { class: "wrap" }, "\u201c" + v.phrase + "\u201d is too general: " + v.advice))) : null,
+    a.left_to_interview.length ? h("p", { class: "small soft" }, "Code cannot show these, so they are left to the interview: " + a.left_to_interview.join(", ") + ".") : null,
+    a.notes.map(n => h("p", { class: "small open" }, n)),
+    h("div", { class: "row" }, h("button", { onclick: () => { text.value = a.draft; text.focus(); text.scrollIntoView(); } }, "Put this draft in the box to edit"),
+      h("span", { class: "small soft" }, "Nothing is searched until you check it again.")));
   const check = async () => {
     found.replaceChildren();
     try {
       const r = await api("job", { text: text.value });
       const go = h("button", { class: "main", onclick: async () => { go.disabled = true; try { follow((await api("search", { text: text.value })).id); } catch (err) { found.replaceChildren(failure(err)); go.disabled = false; } } }, "Search GitHub for candidates");
       result.replaceChildren(h("section", { class: "panel" }, r.status === "refused" ? [h("h2", { class: "bad" }, "Too vague to search with"), h("ul", {}, r.reasons.map(x => h("li", {}, x)))] : [h("h2", { class: "good" }, "Clear enough: " + (r.title || "the job"))],
+        r.advice ? advise(r.advice) : null,
         list("Must have", r.must), list("Nice to have", r.nice), list("Not checkable in code, left to the interview", r.not_checkable),
         r.status === "refused" ? null : h("div", { class: "row" }, go, h("span", { class: "small soft" }, "Uses the internet. Reads public profiles and code only and contacts no one."))));
     } catch (err) { result.replaceChildren(failure(err)); }

@@ -132,7 +132,10 @@ class WebTest(unittest.TestCase):
     def test_job_check(self):
         with open(os.path.join(ROOT, "scout", "examples", "vague_jd.md"), encoding="utf-8") as f:
             vague = f.read()
-        self.assertEqual(self.post("job", text=vague)["status"], "refused")
+        r = self.post("job", text=vague)
+        self.assertEqual(r["status"], "refused")
+        self.assertIn("## Requirements", r["advice"]["draft"])
+        self.assertTrue(r["advice"]["add"])
         self.assertEqual(self.call("POST", "/api/search", {"text": vague})[0], 409)
 
 

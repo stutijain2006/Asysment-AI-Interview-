@@ -21,6 +21,26 @@ MIN_CONCRETE = 2
 # and when no must-have is concrete (the search would be for the nice-to-haves only)
 MIN_CONCRETE_MUST = 1
 
+# What a refused JD could ask for instead (advice.py). A trait code cannot show becomes the nearest thing it can,
+# written so that the interviews' detectors read it (each line is checked in tests/test_scout.py). Only detectors
+# whose links were right when read by hand are used (doc/scout.md, "Checking the checks"): documentation and
+# testing. "Team player" -> "Git in a team" and "problem solver" -> "a bug fixed" were left out on purpose: those
+# links were mostly weak (commit counts in one-person repositories, one-line fixes). Every other trait
+# ("passionate", "rockstar", "fast learner") is left to the interview.
+TRAIT_TO_CODE = [
+    (r"communicat\w*|explain\w*|written|documentation",
+     "Documentation: a README that says how to run the project, and commit messages that say why"),
+    (r"detail.oriented|attention to detail|careful|quality",
+     "Testing: writes tests for their own code"),
+]
+# "you love to code" says nothing about which code: the advice asks for the language. The line names no language
+# itself, or the draft could be searched with as it is, for the example language.
+LANGUAGE_PLACEHOLDER = "[language]: the main language of the work"
+# phrases that stand in for a list of tools
+VAGUE_TECH = re.compile(r"modern (?:technolog\w+|tools|stack|frameworks?)|latest (?:tech\w*|tools)|various "
+                        r"(?:technolog\w+|languages)|any (?:programming )?language|(?:the|our|a) tech stack|"
+                        r"cutting.edge \w+|new technolog\w+", re.IGNORECASE)
+
 # ---- search (GitHub REST API) ----
 
 API = "https://api.github.com"
@@ -98,6 +118,13 @@ RULES = [
             "line that loses someone else's name counts; and links into vendored code, lock files and tool settings "
             "showed nothing about the account, so they are left out, and a requirement only they showed is not "
             "counted as shown."},
+    {"name": "vague_jd_advice",
+     "value": {"trait_to_code": [line.split(":")[0] for _, line in TRAIT_TO_CODE]},
+     "why": "A refused JD gets a draft of requirements code can show, each from something the ad says: its "
+            "concrete requirements, the tools it names elsewhere, and traits with a near neighbour in code "
+            "(only documentation and testing, whose links were right when read by hand). A missing language is "
+            "asked for, never guessed. The draft is never searched with by itself: the ad is changed by a person "
+            "and checked again."},
     {"name": "interview_plan",
      "value": {"licence_wording": LICENCE_WORDING.pattern},
      "why": "A verified account gets the questions the interviews' planner would ask, made from the same "

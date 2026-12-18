@@ -13,7 +13,7 @@ import urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from scout import github, jdcheck, prep, search, verify  # noqa: E402
+from scout import advice, github, jdcheck, prep, rules, search, verify  # noqa: E402
 
 BUNDLE = os.path.join(ROOT, "candidates", "candidate_03", "repos", "parcel-tracker.bundle")
 BULK_BUNDLE = os.path.join(ROOT, "candidates", "candidate_05", "repos", "sprint-board.bundle")
@@ -74,6 +74,51 @@ class VagueJD(unittest.TestCase):
                           "- Excellent communication skills\n")
         self.assertEqual(r["status"], "accepted")
         self.assertEqual([x["name"] for x in r["not_checkable"]], ["Excellent communication skills"])
+
+
+class Advice(unittest.TestCase):
+    """A refused JD gets requirements code can show, from what it says (scout/advice.py)."""
+
+    def advise(self, text):
+        r = jdcheck.check(text)
+        self.assertEqual(r["status"], "refused")
+        return advice.advise(text, r)
+
+    def test_the_rockstar_ad_gets_a_draft_that_passes_once_a_language_is_chosen(self):
+        a = self.advise(jd_text("scout/examples/vague_jd.md"))
+        self.assertIn("[language]", a["draft"])
+        self.assertEqual(jdcheck.check(a["draft"])["status"], "refused")      # never searched with as it is
+        filled = jdcheck.check(a["draft"].replace("[language]", "Python"))
+        self.assertEqual(filled["status"], "accepted", filled["reasons"])
+        self.assertEqual([r["name"] for r in filled["must"]], ["Python", "Documentation"])
+        self.assertIn("team player", a["left_to_interview"])
+        self.assertNotIn("communicate", a["left_to_interview"])
+        self.assertEqual(a["vague_phrases"][0]["phrase"], "modern technologies")
+
+    def test_tools_named_outside_the_requirements_are_moved_into_them(self):
+        a = self.advise("# Backend Intern\n\nWe build our backend in Python with PostgreSQL. We react fast and "
+                        "express ourselves.\n\n## About you\n\n- Passionate team player\n- Detail-oriented\n"
+                        "- Docker is a plus\n")
+        lines = [x["line"].split(":")[0] for x in a["add"]]
+        self.assertEqual(lines[0], "Python")
+        self.assertIn("PostgreSQL", lines)
+        self.assertIn("Testing", lines)
+        self.assertNotIn("React", lines)
+        self.assertNotIn("Express", lines)
+        self.assertEqual(a["keep"][0]["kind"], "nice")
+        self.assertEqual(jdcheck.check(a["draft"])["status"], "accepted")
+
+    def test_with_no_concrete_must_have_one_is_proposed(self):
+        a = self.advise("# Dev\n\n## Requirements\n\n- Passion for coding\n- Great attitude\n\n"
+                        "## Nice to have\n\n- Java\n- SQL\n")
+        self.assertIn("is proposed as one", a["notes"][0])
+        self.assertEqual(jdcheck.check(a["draft"])["status"], "accepted")
+
+    def test_every_proposed_line_is_read_by_the_detectors(self):
+        for pattern, line in rules.TRAIT_TO_CODE:
+            r = jdcheck.check("# Dev\n\n## Requirements\n\n- %s\n- Python\n" % line)
+            self.assertEqual(r["status"], "accepted", line)
+            self.assertEqual(len(r["must"]), 2, line)
 
 
 class Queries(unittest.TestCase):

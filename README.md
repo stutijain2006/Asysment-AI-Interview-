@@ -143,10 +143,11 @@ notes, with the numbers.
 ## Bonus: finding candidates
 
 `scout/` is a separate program and the only part that uses the internet. Given a job description,
-it first decides whether the description is too vague to search with (it refuses a "rockstar
-developer, passionate team player" ad, and says why). Otherwise it pulls out the must-have and
-nice-to-have requirements, searches public GitHub repositories, and checks each account with the
-same code reading the interviews use: did this person really write the code, and does the code show
+it first decides whether the description is too vague to search with. It refuses a "rockstar
+developer, passionate team player" ad, says why, and drafts what the ad could ask for instead,
+built from what it already says. Otherwise it pulls out the must-have and nice-to-have
+requirements, searches public GitHub repositories, and checks each account with the same code
+reading the interviews use: did this person really write the code, and does the code show
 the skill? For every account that passes, it also writes the interview it would run: the same
 question planner as the interviews, pointed at that person's own commits and code, with a link to
 the code behind almost every question.
