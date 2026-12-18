@@ -48,6 +48,24 @@ STOP_AT_REMAINING = 2         # never use the last requests of the hour: a rate-
 OWN_SHARE = 0.5               # the account wrote at least half of the lines ever added
 BULK_SHARE = 0.8              # one commit of the account brought this share of all lines: not shown as work
 CLONE_SECONDS = 120
+# a removed-credit finding counts against the account only when one of these lines loses a name (verify.py)
+CREDIT_LINE = re.compile(
+    r"copyright|\(c\)|\u00a9|all rights reserved|based on|adapted from|forked from|derived from|copied from|"
+    r"taken from|ported from|original(?:ly)? (?:written |created |made )?by|credits? (?:to|goes)|tutorial|course|"
+    r"udemy|coursera|youtube|freecodecamp|bootcamp|\b(?:book|chapter|series)\b.*\bby\b", re.IGNORECASE)
+# files that show no skill of the account: other people's code kept in the repository, generated files, lock
+# files, and tool settings (a path part that starts with a dot: .github/, .vscode/, .gitignore)
+# a "copyright holder" that is the licence's own text, not a name (Apache, CC0)
+LICENCE_WORDING = re.compile(r"\b(?:licen[cs]e[ds]?|rights?|works?|reproduce|grant(?:ed|s)?|derivative|permission)\b",
+                             re.IGNORECASE)
+NOT_OWN_CODE = re.compile(
+    r"(?:^|/)(?:vendor|vendors|third[_-]?party|external|extern|deps|node_modules|bower_components|dist|build)/"
+    r"|(?:^|/)\.[^/]+"
+    r"|(?:^|/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|Cargo\.lock|go\.sum|"
+    r"composer\.lock|Gemfile\.lock)$"
+    r"|\.min\.(?:js|css)$|_pb2\.py$|\.pb\.go$|\.generated\."
+    # data and output files: measurements, logs, tables
+    r"|\.(?:csv|tsv|log|hgrm|dat|out)$", re.IGNORECASE)
 COMMIT_PAGES = 3              # commits of the account, 100 a page
 
 RULES = [
@@ -73,4 +91,18 @@ RULES = [
             "shown as a note: on real repositories it is mostly instructions for AI coding tools. A requirement "
             "is shown when the same detectors as in the interviews find it there, with file and line."
             % (OWN_SHARE * 100, BULK_SHARE * 100)},
+    {"name": "own_code_and_credit",
+     "value": {"credit_line": CREDIT_LINE.pattern, "not_own_code": NOT_OWN_CODE.pattern},
+     "why": "From reading the evidence of the first two live runs by hand (doc/scout.md): every removed-credit "
+            "finding that dropped an account was a rewritten README or the account's own licence, so only a credit "
+            "line that loses someone else's name counts; and links into vendored code, lock files and tool settings "
+            "showed nothing about the account, so they are left out, and a requirement only they showed is not "
+            "counted as shown."},
+    {"name": "interview_plan",
+     "value": {"licence_wording": LICENCE_WORDING.pattern},
+     "why": "A verified account gets the questions the interviews' planner would ask, made from the same "
+            "repositories at the same commits, before anyone contacts the person. Credit is read as above, so a "
+            "rewritten README is not asked about as removed credit, and a licence holder from vendored code or "
+            "from the licence's own wording is not asked about. E-mail addresses, commit trailers and git author "
+            "names are taken out of every text; only links to public code and commits are kept."},
 ]

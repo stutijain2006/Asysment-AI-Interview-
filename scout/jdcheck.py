@@ -23,8 +23,8 @@ def check(text):
     for r in job["requirements"]:
         found = detectors(r)
         soft = SOFT.findall(r["text"])
-        rows.append({"id": r["id"], "name": r["name"], "kind": r["kind"], "quote": r["quote"], "line": r["line"],
-                     "concrete": bool(found), "detectors": found,
+        rows.append({"id": r["id"], "name": r["name"], "label": r.get("label"), "kind": r["kind"], "quote": r["quote"],
+                     "line": r["line"], "concrete": bool(found), "detectors": found,
                      "languages": [n for n in found if n in LANGS], "soft_words": sorted(set(w.lower() for w in soft))})
     concrete = [r for r in rows if r["concrete"]]
     must = [r for r in concrete if r["kind"] == "must"]
@@ -53,6 +53,7 @@ def check(text):
 
 
 def requirements(result):
-    """The concrete requirements as interviewer/jd.py dicts (for relevance.score_project)."""
-    return [{"id": r["id"], "name": r["name"], "label": None, "kind": r["kind"], "text": r["quote"],
+    """The concrete requirements as interviewer/jd.py dicts (for relevance.score_project). The label goes along: as in
+    the interviews, what the label asks for ("Storage basics: ...") must be in the code, not only a side remark."""
+    return [{"id": r["id"], "name": r["name"], "label": r.get("label"), "kind": r["kind"], "text": r["quote"],
              "line": r["line"], "quote": r["quote"]} for r in result["must"] + result["nice"]]

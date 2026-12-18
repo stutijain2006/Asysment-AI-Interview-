@@ -147,8 +147,20 @@ it first decides whether the description is too vague to search with (it refuses
 developer, passionate team player" ad, and says why). Otherwise it pulls out the must-have and
 nice-to-have requirements, searches public GitHub repositories, and checks each account with the
 same code reading the interviews use: did this person really write the code, and does the code show
-the skill? It stores no names or e-mail addresses and contacts nobody. Details and what GitHub's
-terms allow are in [doc/scout.md](doc/scout.md).
+the skill? For every account that passes, it also writes the interview it would run: the same
+question planner as the interviews, pointed at that person's own commits and code, with a link to
+the code behind almost every question.
+
+I didn't want to trust the "verified" label just because the code said so. So every link from the
+first two live runs was opened and marked right, in the wrong file, a stretch, or wrong. That
+reading turned up real mistakes: every "removed credit to another author" was a README rewrite
+or the person's own licence, and some links pointed at `package-lock.json` or a vendored library.
+After fixing those, 81% of the must-have links are right (69% before) and 6% are wrong (14%
+before). Then I ran it on a job description I hadn't tuned anything on (the Java one): 23 of 30
+must-have links right, none wrong.
+
+It stores no names or e-mail addresses and contacts nobody. The details, the tables and what
+GitHub's terms allow are in [doc/scout.md](doc/scout.md).
 
 ## What's where
 

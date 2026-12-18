@@ -5,11 +5,13 @@
 2. Searches GitHub for public repositories that fit and groups them by account.
 3. Verifies each account by its own code (verify.py) and writes the short list, best first.
 
-Writes DIR/requirements.json, DIR/shortlist.json and DIR/shortlist.md; DIR/cache/ holds what was read from the
-GitHub API and the commit each repository was read at, so a second run gives the same list (--offline: no API
-requests at all; the repositories are still cloned with git and reset to the recorded commit). GITHUB_TOKEN, if set,
-is sent to GitHub for the higher rate limit and is never written anywhere. --exclude names logins that asked not
-to be listed (one per line); they are left out before anything about them is read.
+Writes DIR/requirements.json, DIR/shortlist.json and DIR/shortlist.md, and for every verified account
+DIR/interviews/LOGIN.md (and .json): the questions to ask it, each citing its code or commits (prep.py).
+DIR/cache/ holds what was read from the GitHub API and the commit each repository was read at, so a second run
+gives the same list (--offline: no API requests at all; the repositories are still cloned with git and reset to
+the recorded commit). GITHUB_TOKEN, if set, is sent to GitHub for the higher rate limit and is never written
+anywhere. --exclude names logins that asked not to be listed (one per line); they are left out before anything
+about them is read. --no-interviews skips the interview plans.
 """
 
 import argparse
@@ -18,7 +20,7 @@ import json
 import os
 import sys
 
-from . import jdcheck, search, verify
+from . import jdcheck, prep, search, verify
 from .github import GitHub, Offline, RateLimited, log
 from .rules import RULES, SHORTLIST
 
@@ -39,6 +41,8 @@ def markdown(req, qs, rows, note):
         out += ["", r["profile"], ""]
         for why in r["reasons"]:
             out.append("- Not verified: %s" % why)
+        if r.get("interview_file"):
+            out.append("- Interview plan: %s (%d questions)" % (r["interview_file"], r["interview_questions"]))
         for s in r["shown"]:
             out.append("- %s (%s): %s in %s, %s" % (s["name"], s["kind"], s["found"] or "found", s["repo"],
                                                     " ".join(s["links"][:2])))
@@ -59,6 +63,9 @@ def main(argv=None):
                     help="no GitHub API requests: answers come from DIR/cache (git clones still run)")
     ap.add_argument("--exclude", help="file of GitHub logins never to list (do-not-contact requests)")
     ap.add_argument("--today", help="YYYY-MM-DD for the 'pushed in the last year' filter (default: today)")
+    ap.add_argument("--no-interviews", action="store_true", help="do not write the interview plans")
+    ap.add_argument("--all", action="store_true",
+                    help="check every account found, not only until %d are verified (to check the checks)" % SHORTLIST)
     args = ap.parse_args(argv)
     with open(args.jd, encoding="utf-8", errors="replace") as f:
         req = jdcheck.check(f.read())
@@ -85,16 +92,27 @@ def main(argv=None):
     log("%d accounts found by %d searches" % (len(found), len(qs)))
     rows, stopped = [], None
     for cand in found:
-        if sum(r["verdict"] == "verified" for r in rows) >= SHORTLIST:
+        if not args.all and sum(r["verdict"] == "verified" for r in rows) >= SHORTLIST:
             break
         try:
-            rows.append(verify.verify(client, cand, reqs))
+            rows.append(verify.verify(client, cand, reqs, interview=not args.no_interviews))
             log("%s: %s" % (cand["login"], rows[-1]["verdict"]))
         except (Offline, RateLimited) as exc:
             stopped = str(exc)
             log("verification stopped at %s: %s" % (cand["login"], exc))
             break
     rows = verify.order(rows)
+    for r in rows:
+        plan = r.pop("interview", None)
+        if plan is None:
+            continue
+        os.makedirs(os.path.join(args.out, "interviews"), exist_ok=True)
+        name = os.path.join("interviews", r["login"])
+        with open(os.path.join(args.out, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(dict(plan, login=r["login"], profile=r["profile"], title=req["title"]), f, indent=1)
+        with open(os.path.join(args.out, name + ".md"), "w", encoding="utf-8") as f:
+            f.write(prep.markdown(dict(r, interview=plan), req["title"]))
+        r["interview_file"], r["interview_questions"] = name + ".md", len(plan["questions"])
     note = "searched %s" % (args.today or datetime.date.today().isoformat())
     result = {"status": "done" if not stopped else "stopped", "stopped": stopped, "title": req["title"],
               "searches": qs, "candidates": rows, "github_requests": client.requests}
