@@ -699,7 +699,7 @@ class Judge:
 
     def judge(self, turn, question, q, answer):
         """The judgement of one answer. q: a planned question, or own_question() for the interviewer's own."""
-        t0 = time.time()
+        t0 = time.monotonic()      # not time.time(): a clock that is set during a call made one last 5.5 hours
         res = {"turn": turn, "question": question, "project": q.get("project"), "area": q["area"],
                "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
@@ -797,7 +797,7 @@ class Judge:
         seen = set()
         res["evidence"] = [e for e in ev if not (evidence_mod.key(e) in seen or seen.add(evidence_mod.key(e)))]
         res["assessment"] = assessment(res, q, items, method)
-        res["seconds"] = round(time.time() - t0, 2)
+        res["seconds"] = round(time.monotonic() - t0, 2)
         self.calls.append((turn, method, res["seconds"]))
         log("judge turn %d: %s, level %s, matches %s (dropped %s), insists %s, %.1f s%s" % (
             turn, method or res["status"], res["level"], res["matches"], res["dropped"], res["insists"],

@@ -170,7 +170,7 @@ class WriterTest(unittest.TestCase):
 
     def test_no_call_after_the_budget(self):
         llm = FakeLLM({"sentences": [{"text": "A notes app.", "facts": ["F1"]}]})
-        brief.Writer(llm, started=0).overview("notes", FACTS)
+        brief.Writer(llm, started=-10 ** 9).overview("notes", FACTS)
         self.assertEqual(llm.prompts, [])
 
     def test_candidate_name_never_reaches_the_llm(self):

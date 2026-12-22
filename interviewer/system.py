@@ -62,29 +62,29 @@ class Interviewer:
         self.brief_calls = []       # the brief writer's model calls: (what, seconds, kept, dropped)
 
     def start(self, resume, repos, job_description, build_results, mode):
-        started = time.time()
+        started = time.monotonic()
         self.mode = mode
         builds = {b["repo"]: b for b in build_results}
 
         for repo in repos:
-            t0 = time.time()
+            t0 = time.monotonic()
             try:
                 self.forensics[repo["name"]] = forensics.analyse(repo["path"], repo["name"])
             except Exception as exc:  # one unreadable repo must not stop the interview
                 log("forensics failed for %s: %s" % (repo["name"], exc))
-            log("forensics %s: %.2f s" % (repo["name"], time.time() - t0))
+            log("forensics %s: %.2f s" % (repo["name"], time.monotonic() - t0))
 
         paths = {repo["name"]: repo["path"] for repo in repos}
         build_texts = {}
         for result in build_results:
-            t0 = time.time()
+            t0 = time.monotonic()
             build_texts[result["repo"]] = [build.read_text(result.get("build_log_path")),
                                            build.read_text(result.get("run_output_path"))]
             try:
                 self.builds[result["repo"]] = build.analyse(result, paths.get(result["repo"]))
             except Exception as exc:  # same rule: a bad log must not stop the interview
                 log("build analysis failed for %s: %s" % (result["repo"], exc))
-            log("build %s: %.2f s" % (result["repo"], time.time() - t0))
+            log("build %s: %.2f s" % (result["repo"], time.monotonic() - t0))
 
         for repo in repos:
             facts = self.forensics.get(repo["name"])
@@ -94,11 +94,11 @@ class Interviewer:
                 except Exception as exc:
                     log("reading %s failed: %s" % (repo["name"], exc))
         projects = self._resume_projects(resume, repos)
-        t0 = time.time()
+        t0 = time.monotonic()
         try:
             self.index = codeindex.Index([self.repos[n] for n in sorted(self.repos)],
                                          brief.name_cutter(self.resume))
-            log("code index: %d chunks in %.2f s" % (len(self.index.chunks), time.time() - t0))
+            log("code index: %d chunks in %.2f s" % (len(self.index.chunks), time.monotonic() - t0))
         except Exception as exc:
             log("code index failed: %s" % exc)
         job_text = self._read_job(job_description)
@@ -108,9 +108,9 @@ class Interviewer:
             name, repo_name = project["name"], project["repo"]
             result = builds.get(repo_name)
             status = result["status"] if result else "unknown"
-            t0 = time.time()
+            t0 = time.monotonic()
             checked = self._check_claims(project, repo_name, result)
-            log("claims %s: %d in %.2f s" % (name, len(checked), time.time() - t0))
+            log("claims %s: %d in %.2f s" % (name, len(checked), time.monotonic() - t0))
             self.claims[name] = checked
             sheet = self._facts(repo_name)
             statements = [{"text": f["text"], "evidence": f["evidence"], "kind": f["kind"]} for f in sheet]
@@ -163,7 +163,7 @@ class Interviewer:
         self.state = interview.Interview(self.plan, mode, {p["name"]: p["claims"] for p in brief_projects},
                                          self._other_authors())
         self.brief_calls = list(writer.calls)
-        log("start: %.1f s, LLM calls: %s, %s" % (time.time() - started, writer.calls or "none", llm.peak_ram()))
+        log("start: %.1f s, LLM calls: %s, %s" % (time.monotonic() - started, writer.calls or "none", llm.peak_ram()))
         return reply
 
     def _other_authors(self):
@@ -181,7 +181,7 @@ class Interviewer:
 
     def _plan(self, brief_projects, by_name):
         """The interview plan from the question bank; every question's evidence checked."""
-        t0 = time.time()
+        t0 = time.monotonic()
         rows = []
         for p in brief_projects:
             repo_name = p["repo"]
@@ -203,7 +203,7 @@ class Interviewer:
             return []
         for q in chosen:
             q["evidence"] = self.checker.clean(q["evidence"], "plan %s" % q["kind"])
-        log("plan: %d of %d questions in %.2f s: %s" % (len(chosen), len(bank), time.time() - t0,
+        log("plan: %d of %d questions in %.2f s: %s" % (len(chosen), len(bank), time.monotonic() - t0,
                                                          ", ".join("%s/%s" % (q["area"], q["kind"]) for q in chosen)))
         return chosen
 
@@ -396,7 +396,7 @@ class Interviewer:
     def report(self):
         """See report.py: rules over the repository signals and the judged turns, no LLM. Every evidence list is
         checked again; a level or an Author / Not Author verdict left without evidence becomes null / Inconclusive."""
-        t0 = time.time()
+        t0 = time.monotonic()
         try:
             out = report.build(self._report_context())
         except Exception as exc:     # the report must still come out
@@ -413,7 +413,7 @@ class Interviewer:
             item["evidence"] = self.checker.clean(item["evidence"], "report level") if self.checker else []
             if item["level"] is not None and not any(e["type"] != "job_description" for e in item["evidence"]):
                 item["level"] = None
-        log("report: %s in %.2f s, %s" % (out["verdict"], time.time() - t0, llm.peak_ram()))
+        log("report: %s in %.2f s, %s" % (out["verdict"], time.monotonic() - t0, llm.peak_ram()))
         return out
 
     def _report_context(self):
@@ -442,8 +442,8 @@ class Interviewer:
 
     def rank(self, job_description, reports):
         """See ranker.py: a fixed sort key over the reports, no LLM and nothing from the interviews."""
-        t0 = time.time()
+        t0 = time.monotonic()
         self._read_job(job_description)
         out = ranker.rank(self.job, reports)
-        log("rank: %d candidates in %.3f s" % (len(reports), time.time() - t0))
+        log("rank: %d candidates in %.3f s" % (len(reports), time.monotonic() - t0))
         return out

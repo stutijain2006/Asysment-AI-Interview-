@@ -183,7 +183,7 @@ class LLM:
             user = user + "\n/no_think"
         if schema is not None:
             kwargs["response_format"] = {"type": "json_object", "schema": schema}
-        t0 = time.time()
+        t0 = time.monotonic()
         llama = self.load()
         # Forget the previous call. llama-cpp-python would evaluate only the tokens after the part two prompts share,
         # and on a GPU the numbers then depend a little on what was asked before: on the T4 3 of 205 repeated prompts
@@ -200,5 +200,5 @@ class LLM:
         text = out["choices"][0]["message"]["content"]
         usage = out.get("usage") or {}
         self.last = {"prompt_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"),
-                     "seconds": round(time.time() - t0, 2)}
+                     "seconds": round(time.monotonic() - t0, 2)}
         return json.loads(text) if schema is not None else text

@@ -205,12 +205,12 @@ class Writer:
     def __init__(self, llm=None, redact=None, started=None, budget=BRIEF_LLM_BUDGET):
         self.llm = llm
         self.redact = redact or (lambda t: t)
-        self.started = started if started is not None else time.time()
+        self.started = started if started is not None else time.monotonic()
         self.budget = budget
         self.calls = []            # (what, seconds, kept, dropped) for the log
 
     def _can_call(self):
-        return self.llm is not None and time.time() - self.started < self.budget
+        return self.llm is not None and time.monotonic() - self.started < self.budget
 
     def _write(self, what, task, facts, most, by_project=False):
         """(kept sentences, indexes of the facts they cite), or None when the LLM is not used or fails."""
@@ -221,13 +221,13 @@ class Writer:
         projects = {i: f["project"] for i, f in zip(ids, facts)} if by_project else None
         user = "%s\nEvery sentence must give the ids of the facts it uses.\n\n<data>\n%s\n</data>" % (
             task, "\n".join("%s: %s" % (i, texts[i]) for i in ids))
-        t0 = time.time()
+        t0 = time.monotonic()
         try:
             out = self.llm.chat(SYSTEM, user, max_tokens=110 * most, schema=schema(ids, most))
             rows = out.get("sentences", []) if isinstance(out, dict) else []
         except Exception as exc:   # a bad reply must not stop start()
             log("brief writer: %s failed: %s" % (what, exc))
-            self.calls.append((what, round(time.time() - t0, 2), 0, -1))
+            self.calls.append((what, round(time.monotonic() - t0, 2), 0, -1))
             return None
         kept, cited, dropped = [], [], 0
         for row in rows[:most]:
@@ -247,9 +247,9 @@ class Writer:
                 continue
             kept.append(text)
             cited += [ids.index(r) for r in refs if r in texts and ids.index(r) not in cited]
-        self.calls.append((what, round(time.time() - t0, 2), len(kept), dropped))
+        self.calls.append((what, round(time.monotonic() - t0, 2), len(kept), dropped))
         log("brief writer: %s in %.1f s, %d kept, %d dropped, tokens %s" % (
-            what, time.time() - t0, len(kept), dropped, tokens(self.llm)))
+            what, time.monotonic() - t0, len(kept), dropped, tokens(self.llm)))
         return (kept, cited) if kept else None
 
     def overview(self, name, facts):

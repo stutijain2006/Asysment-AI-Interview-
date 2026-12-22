@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -231,6 +232,15 @@ class JudgeTest(unittest.TestCase):
         j.slow = -1
         j.judge(1, self.q["question"], self.q, "It went stale.")
         self.assertFalse(j.use_llm)
+
+    def test_a_clock_that_jumps_is_not_a_slow_call(self):
+        # on a laptop the clock was set 5.5 hours ahead during a call (doc/final_checks.md, 2026-12-22)
+        j, _ = self.make(flags(what=True))
+        clock = iter(range(0, 10 ** 9, 19800))
+        with mock.patch("time.time", side_effect=lambda: next(clock)):
+            res = j.judge(1, self.q["question"], self.q, "It went stale.")
+        self.assertTrue(j.use_llm)
+        self.assertLess(res["seconds"], 5)
 
     def test_bad_model_reply_falls_back(self):
         j, _ = self.make(lambda schema: (_ for _ in ()).throw(ValueError("not json")))
