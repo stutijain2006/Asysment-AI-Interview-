@@ -101,3 +101,38 @@ Run in the working folder, before a commit.
   7 are level 2, all from the model (doc/judge.md).
 - Not run: the image on any GPU (sent to a machine with an NVIDIA GPU, `scripts/gpu_docker_check.sh`).
 
+
+## 2026-12-22: the image on a GPU
+
+`scripts/gpu_docker_check.sh` on a friend's laptop: RTX 4060 Laptop (8 GB), driver 572.70, WSL2, Docker 29.10. Commit `4aa1b72`;
+`interviewer/`, `main.py`, the Dockerfile and `requirements.txt` did not change between it and `50ceda0`. Results in `runs/gpu_docker/`.
+
+- Built from nothing in 1,028 s, 12.8 GB. A container sees the GPU, and all 37 of 37 layers of the model go to it.
+- 30 of 30 harness runs valid, no limit missed. The model wrote the brief and judged in all 30, except the end of one (below).
+- `start` 37.5 to 52.7 s, `record` with the model 0.89 s on average and 1.55 s at most (the harness's times), peak VRAM 3,841 MiB,
+  peak RAM about 1.4 GB (0.9 on the T4).
+- `rank` twice, identical, and the same order as on the T4: 03, 01, 02, 04, 06, 05. Every project verdict of the 30 runs is the same as
+  in the T4 run of 18 December.
+
+**`start` is slower than on the T4 (at most 15.6 s).** The first model call of every container takes 39 to 50 s, the later ones about 1 to
+4 s. The likely reason: the image has CUDA code for the T4 only (`CMAKE_CUDA_ARCHITECTURES=75`), so the driver has to compile
+it for a newer card, and a new container starts without the compiled copy. A T4 should not need this. These times say nothing about the T4.
+
+**"model used: 0 of 30" in `summary.txt` is wrong.** The script looked for "judge: llm" in the log, but the system writes "judge: model".
+Fixed; on the same results it now says 29 of 30.
+
+**The one run: a clock that jumped.** In `job-05` one judge call was logged as 19,800 s, exactly 5.5 hours, and the one before it as
+-19,798 s. The harness measured 0.76 and 0.70 s. The laptop's clock was set back and forward by the difference between Indian time
+and UTC (also in `ai-03-genuine`, without effect). The system measured with `time.time()`, believed the call was too slow for the 20 s
+limit, and used word matching for the last 4 answers. The verdict and the ranking did not change. Now all times in `interviewer/` come from
+`time.monotonic()`, which setting the clock does not move; the new test fails with the old code.
+
+**Levels on another GPU.** 177 of 183 turns have the same level as on the T4 (6 differ). Two are answers in the injected and genuine scripts
+of candidate_01, to the same question: no level here, 3 on the T4, which also makes these interviews one turn longer (the other 2 of the 6).
+One is candidate_02's answer about more users: 1 here, 4 on the T4. The last is in `job-05`, after the switch to word matching. These answers are
+vague ("the old way was wrong and caused problems, so this is safer"). The same machine repeats itself; another GPU can round differently.
+
+**After the clock fix**, without a GPU: unit tests 315 (1 skipped), judge eval 23 of 23 with the model on the CPU, 21 with word matching as
+before; own candidates 40 of 40, rank eval 14 of 14, report eval 30 of 30, AI-only eval 24 of 24, echo eval 296 of 296, bias swap 250 of 250,
+persona eval 488 of 495 (T4 replay 492). The 30 runs through the image with the new code (no GPU, word matching): all valid, `start` at
+most 2.3 s; ranking 03, 01, 06, 02, 04, 05 as before. Not run: the fix with a GPU, and the image on a T4.

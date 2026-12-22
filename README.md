@@ -127,6 +127,11 @@ Results on a Colab T4 (18 December 2026):
 
 The bias swap was run without the model (word matching): 250 of 250 the same.
 
+Colab can't run Docker, so the image itself was tested on a laptop with an RTX 4060 (22 December): 30 of
+30 interviews valid with the model on the GPU, and the same verdicts and ranking as on the T4. The
+image is compiled for the T4, so on a newer card the first model call takes about 40 seconds.
+The image has not been run on a T4 yet.
+
 ## Where it still falls short
 
 - Nervous candidates sometimes get one level lower than the same facts said fluently (17 of 20 get

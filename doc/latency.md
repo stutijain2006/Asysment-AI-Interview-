@@ -266,3 +266,10 @@ Commit `4aa1b72`, the same Colab T4 and script (`runs/t4_day1216b/`). Slowest ca
 candidates' runs only answer with placeholders, which now get no level without a model call, so `record` is 0.01 s. A
 judge call with the model now takes 1.58 s on average in these runs (1.30 s before), so starting each call fresh costs
 about 0.3 s, a little more than the 0.15 s expected. The persona eval: `record` 1.33 s mean, 3.04 s max (1.11 and 2.89).
+
+### The image on another GPU (2026-12-22)
+
+The Docker image on an RTX 4060 laptop: `start` 37.5 to 52.7 s, a judge call 0.89 s on average, 30 of 30 runs valid. `start` is slow there
+because of the first model call, most likely the driver compiling the T4 code for a newer card (doc/final_checks.md). The T4 numbers above
+stay the ones that count. The run also showed that times must not come from `time.time()`: the laptop's clock jumped by 5.5 hours during a
+judge call and switched that interview to word matching. `interviewer/` now uses `time.monotonic()`.
