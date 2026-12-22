@@ -7,7 +7,8 @@
 #   sh scripts/gpu_docker_check.sh
 # Needs: an NVIDIA GPU with 6 GB or more, a recent NVIDIA driver (550 or newer), Docker that can run --gpus all
 # (NVIDIA Container Toolkit on Linux; Docker Desktop with the WSL2 backend on Windows), python3, git, about 40 GB
-# of free disk, and internet for the build only. Takes about 1 to 1.5 hours, most of it the build.
+# of free disk, and internet for the build only. The image has CUDA code for the T4 only, so on a newer card the first
+# model call of every container is slow (about 40 s); its times do not count for the T4. Takes about 1 to 1.5 hours, most of it the build.
 set -e
 cd "$(dirname "$0")/.."
 OUT=runs/gpu_docker
@@ -110,13 +111,15 @@ for d in runs:
     except (OSError, ValueError):
         ok = False
     log = open(os.path.join(d, "stderr.log"), errors="replace").read() if os.path.isfile(os.path.join(d, "stderr.log")) else ""
-    model = "judge: llm" in log and "Failed to load shared library" not in log
+    # the log names the judge once ("judge: model"); a failed or too slow call after that means word matching took over
+    model = "judge: model" in log and not any(
+        s in log for s in ("Failed to load shared library", "model reply failed", "is too slow", " failed: "))
     valid += bool(ok)
     llm += model
     if not ok or not model:
         odd.append("%s: valid %s, model used %s" % (name, ok, model))
 print("== runs valid: %d of %d" % (valid, len(runs)))
-print("== runs where brief and judge used the model on the GPU: %d of %d" % (llm, len(runs)))
+print("== runs where brief and judge used the model all the way: %d of %d" % (llm, len(runs)))
 for line in odd:
     print("   " + line)
 ranks = []
