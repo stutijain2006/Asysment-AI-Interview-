@@ -5,9 +5,11 @@
 
 The harness's own typed interview shows the plan before the first question, and after each answer what the commit
 message says. Both would help the person, so they are left out here; the calls, checks and files are the harness's.
-Enter ends an answer. The run is written to runs/real/, with who.json: "author" for
-someone answering about their own project, "with_ai" for someone answering about a project of another person with the
-code and an AI tool open. Folders are made with scripts/make_candidate.py.
+Enter ends an answer. The run is written to runs/real/, with who.json:
+    author   someone answering about their own project
+    with_ai  someone answering about another person's project with the code and an AI tool open
+    guess    someone making answers up without having seen the code
+Folders are made with scripts/make_candidate.py.
 
 It stops when the model cannot run on a GPU here, because word matching would judge the answers (--without-model
 allows that).
@@ -70,7 +72,7 @@ def judges(log):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("id")
-    ap.add_argument("--who", required=True, choices=("author", "with_ai"))
+    ap.add_argument("--who", required=True, choices=("author", "with_ai", "guess"))
     ap.add_argument("--candidates", default=os.path.join(ROOT, "..", "real_candidates"))
     ap.add_argument("--without-model", action="store_true")
     args = ap.parse_args()
