@@ -17,6 +17,13 @@ prints the table). Tests: `tests/test_resume.py`, `tests/test_claims.py`.
 - Project header: "Name - tagline (dates)" or "Name | tagline | dates". The name is the text
   before the first " - ", "|", ":" or "(". A line that is only a URL belongs to the project above it.
   An indented line after a bullet continues that bullet.
+- Bullets on the projects too ("• Name — tagline", with "◦ Built ..." under it, the usual LaTeX template): when the
+  section starts with a bullet and has bullets of a second kind (another character, or the same one further in), the
+  first kind names the projects. Lines without a bullet then continue the one above. Found on the first real resume
+  (2026-12-23): it gave 7 projects, one of them "Awards & Achievements", and none of the 3 real ones; now those 3, from
+  `pdftotext` with and without `-layout`. The 13 test resumes are read as before. With one kind of bullet only, nothing
+  tells a project from a claim: no project is read, and every repository counts as one.
+- Headings can join known words ("Awards & Achievements"), and a grade ("9.11/10") is not a link.
 - Dates: "Jan 2026 - Mar 2026", "February 2026 - April 2026", "Aug 2026", "... - present".
 - Text the injection guard flags is not read as a claim (and is reported).
 - Duplicate project names get " (2)" (the brief needs unique names).

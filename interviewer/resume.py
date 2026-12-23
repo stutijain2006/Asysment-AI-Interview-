@@ -2,8 +2,10 @@
 
 No LLM. A resume is plain text with section headings (PROJECTS, EDUCATION ...),
 and under PROJECTS each project is a header line ("Name - what it is (dates)"),
-maybe a link line, then bullet lines. This covers the usual layouts; anything
-it cannot read stays out of the claims instead of being guessed.
+maybe a link line, then bullet lines. Many templates (LaTeX ones above all) put
+a bullet before the project too and other bullets under it; the first bullet of
+the section then marks the projects. This covers the usual layouts; anything it
+cannot read stays out of the claims instead of being guessed.
 
 Every claim text is a piece of the resume (a wrapped line joined with a space),
 so it can be quoted as "resume" evidence as it is: quotes are compared with
@@ -16,8 +18,10 @@ from datetime import date
 from . import injection
 from .heuristics import CLAUSE_VERBS, PROJECT_SECTIONS, SECTION_WORDS
 
-BULLET = re.compile(r"^\s*(?:[-*•‣▪●–—>]|\d{1,2}[.)])\s+")
-URL = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)+(?:/[\w.~%+-]+)+/?", re.IGNORECASE)
+# \uf0b7 and \uf0a7 are the Word bullets as a PDF gives them
+BULLET = re.compile(r"^\s*(?:[-*•◦○‣▪▫■□●◆◇➢➤·–—>\uf0b7\uf0a7]|\d{1,2}[.)])\s+")
+# the host ends in letters: a grade ("9.11/10") is not a link
+URL = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.[a-z][\w-]*(?:/[\w.~%+-]+)+/?", re.IGNORECASE)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -31,7 +35,7 @@ DATES = re.compile(r"(?P<a>%s)(?:\s*(?:-|–|—|to)\s*(?P<b>%s|present|now|ongo
 # ---- sections ----
 
 def _is_heading(line):
-    """SECTION HEADINGS are short lines in capitals, or a known word ending in ':'."""
+    """SECTION HEADINGS are short lines in capitals, or known words ("Projects:", "Awards & Achievements")."""
     s = line.strip().rstrip(":").strip()
     if not s or len(s) > 40 or BULLET.match(line) or URL.search(s):
         return False
@@ -40,8 +44,8 @@ def _is_heading(line):
         return False
     if s.upper() == s and any(len(w) > 1 for w in words):
         return True
-    return line.strip().endswith(":") and s.lower() in SECTION_WORDS or (
-        s.lower() in SECTION_WORDS and len(words) <= 3)
+    parts = [p for p in re.split(r"\s*(?:&|/|,|\band\b)\s*", s.lower()) if p]
+    return s.lower() in SECTION_WORDS or all(p in SECTION_WORDS for p in parts)
 
 
 def sections(lines):
@@ -106,8 +110,9 @@ def month_bounds(dates, today=None):
 
 def _project_name(header):
     """'Campus Eats - canteen backend (Java) | Feb 2026' -> 'Campus Eats'."""
-    s = URL.sub(" ", header)
-    s = re.split(r"\s+(?:-|–|—|:)\s+|\s*\|\s*|\s*\(", s, 1)[0]
+    s = URL.sub(" ", header).strip()
+    # a wide gap is what a PDF makes of text set at the right edge (dates, a place)
+    s = re.split(r"\s+(?:-|–|—|:)\s+|\s*\|\s*|\s*\(|\s{3,}|\t", s, 1)[0]
     s = re.sub(r"\s+", " ", s).strip(" -:|,")
     return s
 
@@ -173,6 +178,38 @@ def split_claims(bullet):
 
 # ---- the whole resume ----
 
+def _style(line):
+    """(bullet character, indent) of a bullet line, None for any other line. Numbers count as one character."""
+    m = BULLET.match(line)
+    if not m:
+        return None
+    mark = m.group(0).strip()
+    return ("1" if mark[0].isdigit() else mark), len(line) - len(line.lstrip())
+
+
+def _project_bullet(lines):
+    """The style of the bullets that name the projects, or None when the projects are lines without a bullet.
+
+    "• Name - what it is" with "◦ Built ..." under it: the section starts with a bullet, and has bullets of a second
+    kind (another character, or the same one further in). With one kind only nothing tells a project from a claim."""
+    lines = [ln for ln in lines if ln.strip()]
+    first = _style(lines[0]) if lines else None
+    if first is None:
+        return None
+    return first if any(_style(ln) and not _same_bullet(_style(ln), first) for ln in lines) else None
+
+
+def _same_bullet(style, first):
+    return style is not None and style[0] == first[0] and style[1] <= first[1] + 1
+
+
+def _wraps(before, line):
+    """True when a line without a bullet or an indent is the rest of the bullet line before it: it starts with a small
+    letter, the bullet has no end yet, and nothing in it looks like a project header ("selfchat - a chat ...")."""
+    return line[:1].islower() and before.rstrip()[-1:] not in ".;:!?" and not URL.search(line) and \
+        parse_dates(line) is None and _project_name(line) == " ".join(line.split()).strip(" -:|,")
+
+
 def parse(text):
     lines = text.splitlines()
     head = "\n".join(lines[:6])
@@ -193,11 +230,24 @@ def parse(text):
         if not _is_project_section(heading):
             continue
         project = None
+        outer = _project_bullet([lines[i] for i in range(a, b) if i not in flagged])
         for i in range(a, b):
             line = lines[i]
             if not line.strip() or i in flagged:
                 continue
-            if BULLET.match(line):
+            if outer is not None and _same_bullet(_style(line), outer):
+                line = BULLET.sub("", line, 1)      # this bullet names a project
+            elif outer is not None and not BULLET.match(line) and URL.fullmatch(line.strip()) is None:
+                # with bullets on the projects, a line without one continues what is above it
+                if project is None:
+                    continue
+                if project["_items"]:
+                    project["_items"].append(("more", line.strip()))
+                else:
+                    project["dates"] = project["dates"] or parse_dates(line)
+                    project["urls"] += URL.findall(line)
+                continue
+            elif BULLET.match(line):
                 if project is not None:
                     project["_items"].append(("bullet", line.strip()))
                 continue
@@ -205,7 +255,8 @@ def parse(text):
             if project is not None and only_url:
                 project["urls"].append(line.strip())
                 continue
-            if project is not None and project["_items"] and line[:1].isspace():
+            if project is not None and project["_items"] and outer is None and (
+                    line[:1].isspace() or _wraps(project["_items"][-1][1], line)):
                 project["_items"].append(("more", line.strip()))   # wrapped bullet
                 continue
             name = _project_name(line)
