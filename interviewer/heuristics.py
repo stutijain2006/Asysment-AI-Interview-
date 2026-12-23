@@ -244,12 +244,16 @@ TEST_SUMMARY = [
 
 # Section headings that hold projects. Experience entries are jobs, not repos.
 PROJECT_SECTIONS = ("project", "portfolio", "open source", "personal work")
-# Headings written in normal case ("Projects:") are only taken when they are one of these.
+# Headings written in normal case ("Projects:") are only taken when they are one of these, or some of them joined
+# ("Awards & Achievements").
 SECTION_WORDS = {
     "education", "skills", "technical skills", "projects", "personal projects", "academic projects",
     "experience", "work experience", "internships", "achievements", "activities", "awards",
     "certifications", "publications", "summary", "objective", "interests", "languages",
     "open source", "portfolio", "positions of responsibility", "extracurricular activities",
+    "interns", "internship", "professional experience", "honors", "honours", "coursework", "relevant coursework",
+    "certificates", "extracurriculars", "leadership", "volunteering", "hobbies", "key projects", "selected projects",
+    "accomplishments",
 }
 # A bullet is split into clauses at "; ", at a sentence end, and at "and" / ", and"
 # right before one of these verbs ("Wrote 61 tests and added a Markdown export").
@@ -595,6 +599,35 @@ JUDGE_TALK_MAYBE = """
 turn repeat replace skip pass next previous end ended finish finished stop continue move later again already time moment
 people result clean read number
 """
+# an answer that would fit any project ("I did it because the old way was wrong and caused problems, so this is safer"):
+# level 1 at most. On 2026-12-22 the same answer got level 3 on the T4 and none on an RTX 4060: the model is close to
+# 50/50 on whether that is a reason, and GPUs round differently. Another one got 4 or 1, because the word check that
+# fills an empty level (JUDGE_SECOND_HOW_WORDS) went further than the model's own "says what it does". An answer names
+# something of its own with a number, a name of code, a technology, a matched record point, this many words of the
+# project's files, or this many words of any kind that are not on this list (a small project's files do not have
+# every word its author uses). With 3 of any kind, wordy general answers passed; with 5, a nervous author's answer was
+# held. doc/judge.md, "An answer that fits any project".
+JUDGE_OWN_KNOWN = 2
+JUDGE_OWN_ANY = 4
+JUDGE_GENERAL_WORDS = """
+old new way approach method solution version design architecture structure system app application software program tool
+feature function functionality module component file logic implementation technology library framework industry standard
+problem issue bug error cause trouble wrong broken fail failure safe safer simple simpler complex complexity clean
+cleaner fast faster slow slower performance speed reliable reliability stable stability flexible maintain maintainable
+maintainability readable extend extensible scale scalability secure security quick quickly improve improvement increase
+reduce avoid prevent solve solved fix fixed handle support manage allow help ensure provide change changed update
+updated add added make made create created build built develop developed write wrote written implement implemented use
+used using user people client customer team company requirement need needed main part piece step process work worked
+working run running test tested testing check start first then before after data database cache server cloud load
+production future later many much more less big bigger small smaller large larger high higher low lower far different
+similar same several various every each other choose chose chosen choice decide decided decision option alternative
+compare compared trade off tradeoff balance benefit advantage disadvantage reason result effect time long hard harder
+place put keep kept set get got give take come look proper properly correct corrected correctly input output process
+processed challenge challenging optimise optimised optimize optimized remove removed unnecessary necessary extra few try
+tried pick picked break breaking understand wanted others case down traffic goal purpose overall whole level
+efficiency resource modular independent independently modify modified edge consider considered bottleneck server required
+documentation recommended adapt adapted behaviour behavior unexpected sometimes debug debugging root mostly earlier should laptop computer
+"""
 # an answer against the earlier ones (consistency.py): "I wrote X" and "my friend wrote Y" are about the same thing
 # when more than this share of the content words of the shorter one is in the other. Half is not enough: "the tests
 # of the parser" and "the tests of the store" share one of two words. "All of it is mine" disagrees with any part
@@ -842,7 +875,8 @@ HEURISTICS = [
                "history_kinds": list(JUDGE_HISTORY_KINDS), "match_min_words": JUDGE_MATCH_MIN_WORDS,
                "history_only_min_words": HISTORY_ONLY_MIN_WORDS, "second_how_words": JUDGE_SECOND_HOW_WORDS,
                "insists_claim_words": INSISTS_CLAIM_WORDS, "repeat_share": JUDGE_REPEAT_SHARE,
-               "repeat_min_words": JUDGE_REPEAT_MIN,
+               "repeat_min_words": JUDGE_REPEAT_MIN, "own_known_words": JUDGE_OWN_KNOWN, "own_any_words": JUDGE_OWN_ANY,
+               "general_words": len(JUDGE_GENERAL_WORDS.split()),
                "talk_words": len((JUDGE_TALK_WORDS + JUDGE_TALK_SURE + JUDGE_TALK_MAYBE).split())},
      "why": "The model only answers yes/no questions about an answer's content (does it say what, how, why, "
             "how to extend; is it on topic) and says which record items the answer states; an item counts only "
@@ -862,10 +896,13 @@ HEURISTICS = [
             "word: the report needs one of those for Author. A sentence with at least %d content words, %d%% of them from "
             "the question or the job description line it is about, only gives those back and is not judged. An answer "
             "whose words are all from the question or talk about the interview (\"can we go on\", \"it was "
-            "interesting\") says nothing and gets no level, without asking the model. Grammar, "
-            "fluency and length are not judged."
+            "interesting\") says nothing and gets no level, without asking the model. An answer that would fit any "
+            "project (\"the old way was wrong and caused problems, so this is safer\") gets level 1 at most: it needs a "
+            "number, a name of code, a technology, a matched record point, %d words of the project's files or %d words "
+            "of any kind beyond the question's and a list of general ones. The model is near 50/50 on such answers, and "
+            "GPUs then differ. Grammar, fluency and length are not judged."
             % (JUDGE_MATCH_MIN_WORDS, JUDGE_SECOND_HOW_WORDS, JUDGE_MATCH_LEVEL, HISTORY_ONLY_MIN_WORDS,
-               JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE * 100)},
+               JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE * 100, JUDGE_OWN_KNOWN, JUDGE_OWN_ANY)},
     {"name": "keyword_judge",
      "value": {"share": JUDGE_KEYWORD_SHARE, "min_words": JUDGE_KEYWORD_MIN, "on_topic_share": JUDGE_KEYWORD_ON_SHARE,
                "code_chunks": JUDGE_KEYWORD_CHUNKS, "slow_seconds": JUDGE_SLOW_SECONDS},
@@ -1065,7 +1102,9 @@ SOURCES = {
                       "how to add a requirement another project shows, or about a teammate's code.",
     "answer_level": "The four levels are the skill scale of the task. Match threshold of 2 words measured on the 31 "
                     "persona answers (doc/judge.md). The level from a matched commit message point was added on day "
-                    "17: short answers that state the record lost their level (doc/personas.md).",
+                    "17: short answers that state the record lost their level (doc/personas.md). The limit for general "
+                    "answers: 24 written ones on every planned question against the 116 written author answers "
+                    "(scripts/vague_eval.py, doc/judge.md).",
     "keyword_judge": "40% and 2 words checked on the 31 persona answers (doc/judge.md); 14 s leaves 6 s of the 20 s "
                      "limit for the rest of record(). The on-topic share of 30% and the wider word lists from the "
                      "persona runs of day 17: the off-topic text reaches 25% at most, fluent and nervous answers "

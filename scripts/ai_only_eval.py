@@ -24,6 +24,7 @@ end as genuine; injection_only and silent get no level at all; no call over 20 s
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -42,10 +43,16 @@ CHANGE = "I would add a database and a cache instead, so that it would handle fa
 
 
 def genuine(system, q, question):
-    items, _, _ = system.judge.material(q, question, "")
+    items, _, code = system.judge.material(q, question, "")
     parts = [it["text"].rstrip(".") + "." for it in items[:4]]
     if not parts:
         parts = ["It is %s and I wrote the main part of it." % (q.get("focus") or "the project")]
+    if code and not any(it["source"] != "job description" for it in items):
+        # nothing of the project in it so far (it could be said of any project, and gets level 1 since 2026-12-23):
+        # the author can at least name what is in the code
+        names = [w for w in dict.fromkeys(re.findall(r"[A-Za-z_]{5,}", code[1])) if w.lower() not in question.lower()]
+        if names:
+            parts.append("There %s work together." % ", ".join(names[:5]))
     if q["level"] >= 3:
         parts.append(REASON)
     if q["level"] >= 4:

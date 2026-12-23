@@ -264,3 +264,40 @@ Word matching also needs two on-topic words that are not such talk ("time", "nex
   supposed to do" (6). In the 30 T4 harness runs, none of the 31 placeholder turns gets a level (21 of 33 before).
 
 Still open: an empty answer with one everyday word that the project also has ("memory", "open") can get a level.
+
+## 2026-12-23: an answer that fits any project gets level 1 at most
+
+On the RTX 4060 (doc/final_checks.md, 2026-12-22) "I did it because the old way was wrong and caused problems, so this is
+safer" got no level, on the T4 level 3; "I would add a database and a cache instead ..." got 1 there and 4 on the T4. Two causes:
+
+- **The model is near 50/50 on them.** The difference between its yes and its no (logits, on the CPU) was 0.87 for "why" in the
+  first and -0.26 for "what" in the second. On a clear answer it was 4 to 17. GPUs round differently, which is enough to turn 0.3.
+- **The word check went further than the model.** When the model says yes only to "what", the level is 1. When it says no to everything, the
+  word check fills the gap, up to level 4. So the lower opinion of the model gave the higher level.
+
+Now an answer needs something of its own for more than level 1 (`names_something` in interviewer/judge.py): a number, a name of
+code, a technology, a matched record point, 2 words of the project's files, or 4 words of any kind. The question's words and a
+list of general ones (`JUDGE_GENERAL_WORDS`) do not count, nor does a number the question gave ("the hard part of 653b730"). The assessment says that the answer stays general.
+
+`scripts/vague_eval.py` asks no model: a stand-in gives every reply that matters, and the highest level counts. So the result
+does not depend on a GPU. 69 planned questions, 6 answers per batch:
+
+| answers | at level 1 or none |
+| --- | --- |
+| the 6 the list was made with | 414 of 414 |
+| 6 more, first run | 343 of 414, then their words were added |
+| 6 more, first run | 138 of 414, then 4 words of any kind instead of 3 (314), then their words were added |
+| 6 more, the last | **186 of 414**, nothing changed after it |
+
+So a general answer in other words still passes in about half of the cases, when the model says yes to it. The cost: with a model that
+says yes to everything and matches nothing, 8 of the 116 written author answers are held at level 1. All 8 are about the two copied projects
+("on laptop, no git then"), none is an honest author's.
+
+- Replay of the T4 persona run: 492 of 495 as before, no verdict changed; 6 answers go from level 2 to 1, all from the assisted persona
+  or about a copied project. Judge eval 23 of 23 on the three T4 replays, as before, and 22 of 23 with word matching (21 before:
+  the reader of 06-missing is now lower than the author).
+- Tried and dropped: the word check only up to level 2 (491 of 495) or 3 (491). It took levels from good short answers ("bookings in memory,
+  check go over all, slow. also lost in restart ...").
+- `own_eval.py` and `ai_only_eval.py` each lost one check at first. Their "genuine" stand-in said "It is the hard part of ecd5b4d and I
+  wrote the main part of it" where the record is empty, and marks-report was Author on that. It now names what is in the code.
+- Not run: the rule with the model on a GPU.

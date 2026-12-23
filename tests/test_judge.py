@@ -178,7 +178,8 @@ class JudgeTest(unittest.TestCase):
         # the model says "said" for everything; the answer shares no content with the record
         j, _ = self.make(lambda schema: dict(flags(what=True, why=True),
                                              **{k: "said" for k in schema["properties"] if k.startswith("R")}))
-        res = j.judge(1, self.q["question"], self.q, "Caching made the code complicated, simpler is better.")
+        res = j.judge(1, self.q["question"], self.q, "Caching made the code complicated, simpler is better in a class that "
+                                                      "returns one word.")
         self.assertEqual(res["matches"], [])
         self.assertTrue(res["dropped"])
         self.assertTrue(res["unconfirmed"])
@@ -370,6 +371,36 @@ class JudgeTest(unittest.TestCase):
         j, _ = self.make({}, gpu=False)
         res = j.judge(3, q["question"], q, answer)
         self.assertEqual((res["method"], res["second_opinion"]), ("keywords", []))
+
+    def test_a_general_answer_stays_at_level_1(self):
+        # 2026-12-22: level 3 on a T4 and none on an RTX 4060, because the model was near 50/50 on it. Whatever the
+        # model says now, an answer that would fit any project is at most level 1
+        q = dict(self.how_q(), kind="extend", level=4)
+        everything = flags(what=True, how=True, why=True, extend=True)
+        for answer in ("I did it because the old way was wrong and caused problems, so this is safer.",
+                       "I would add a database and a cache instead, so that it would handle far more users and data."):
+            for reply in (everything, flags(why=True), flags(extend=True), flags()):
+                j, _ = self.make(reply)
+                res = j.judge(1, q["question"], q, answer)
+                self.assertLessEqual(res["level"] or 0, 1, (answer, reply))
+        j, _ = self.make(everything)
+        # the number of the commit is the question's, not the answer's
+        self.assertFalse(judge.names_something("It is the hard part of 653b730 and I wrote it.",
+                                               "What was the hardest part of commit 653b730?", set()))
+        res = j.judge(1, q["question"], q, "I did it because the old way was wrong and caused problems.")
+        self.assertTrue(res["general"])
+        self.assertIn("stays general", res["assessment"])
+        self.assertNotIn("gives the reason", res["assessment"])
+
+    def test_a_short_answer_with_something_of_its_own_keeps_its_level(self):
+        q = dict(self.how_q(), kind="extend", level=4)
+        j, _ = self.make(flags(extend=True))
+        for answer in ("move to postgres, old way slow",              # a technology
+                       "slow with 5000 notes. so index",              # a number
+                       "class returns word, slow",                    # words of the project's files
+                       "folder full, mobile hang, battery finish"):   # everyday words that are in no file
+            res = j.judge(1, q["question"], q, answer)
+            self.assertEqual((res["level"], res["general"]), (4, False), answer)
 
     def test_own_question(self):
         projects = [{"name": "Notes", "repo": "notes"}, {"name": "Other App", "repo": "other-app"}]

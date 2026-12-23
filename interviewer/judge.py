@@ -13,6 +13,9 @@ build findings, the job requirement. Everything else is rules (heuristics.py):
   gives the author's reason: an answer that matches none of it is held one
   level below the question and marked unconfirmed. Someone who only read the
   final code can explain it, but not what happened at the time;
+- an answer that names nothing of the project ("the old way was wrong, so this
+  is safer") would fit any project: level 1 at most, whatever the yes/no fields
+  or the word check say;
 - the quote is picked here from the answer, so it is always an exact copy;
 - the assessment is written here from the result.
 
@@ -34,16 +37,17 @@ import time
 from . import evidence as evidence_mod
 from . import gitrepo, injection, late
 from . import llm as llm_mod
-from .claims import beyond_code, ev_code, ev_commit, terms
+from .claims import PLAIN, beyond_code, ev_code, ev_commit, terms
 from .heuristics import (JUDGE_ANSWER_CHARS, JUDGE_CAUSE_WORDS, JUDGE_CHANGE_WORDS, JUDGE_CODE_CHARS,
-                         JUDGE_CODE_LINES, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS, JUDGE_KEYWORD_CHUNKS,
-                         JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE, JUDGE_MATCH_LEVEL,
-                         JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS, JUDGE_QUOTE_CHARS,
-                         JUDGE_REPEAT_MIN, JUDGE_REPEAT_SHARE, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS,
-                         JUDGE_TALK_MAYBE, JUDGE_TALK_SURE, JUDGE_TALK_WORDS,
-                         HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS, INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE,
-                         INSISTS_CLAIM_WORDS, INSISTS_DENIAL, INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS,
-                         FOLLOW_UP_CODE_NAME, FOLLOW_UP_NAME_MIN, is_generated)
+                         JUDGE_CODE_LINES, JUDGE_GENERAL_WORDS, JUDGE_HISTORY_KINDS, JUDGE_ITEM_CHARS,
+                         JUDGE_KEYWORD_CHUNKS, JUDGE_KEYWORD_MIN, JUDGE_KEYWORD_ON_SHARE, JUDGE_KEYWORD_SHARE,
+                         JUDGE_MATCH_LEVEL, JUDGE_MATCH_MIN_WORDS, JUDGE_MAX_RECORD, JUDGE_MAX_TOKENS,
+                         JUDGE_OWN_ANY, JUDGE_OWN_KNOWN, JUDGE_QUOTE_CHARS, JUDGE_REPEAT_MIN,
+                         JUDGE_REPEAT_SHARE, JUDGE_SHORT_BODY, JUDGE_SLOW_SECONDS, JUDGE_TALK_MAYBE,
+                         JUDGE_TALK_SURE, JUDGE_TALK_WORDS, HISTORY_ONLY_MIN_WORDS, INSISTS_ADMITS,
+                         INSISTS_ANY_NEGATION, INSISTS_AUTHOR_SHARE, INSISTS_CLAIM_WORDS, INSISTS_DENIAL,
+                         INSISTS_NEGATED, INSISTS_OWN, JUDGE_SECOND_HOW_WORDS, FOLLOW_UP_CODE_NAME,
+                         FOLLOW_UP_NAME_MIN, TECH, is_generated)
 
 FLAGS = ("what", "how", "why", "extend")
 LEVEL_OF = {"what": 1, "how": 2, "why": 3, "extend": 4}
@@ -274,6 +278,20 @@ def says_nothing(text, question):
     return not said & TALK_MAYBE or bool(said & TALK_SURE)
 
 
+GENERAL = set(terms(JUDGE_GENERAL_WORDS)) | TALK | PLAIN
+TOOLS = [re.compile(claim, re.IGNORECASE) for _, claim, _, _, _ in TECH]
+
+
+def names_something(text, given, vocabulary):
+    """True when an answer names something of its own: a number, a name of code, a technology, JUDGE_OWN_KNOWN words
+    of the project's files or JUDGE_OWN_ANY words of any kind. Words that fit every project (JUDGE_GENERAL_WORDS) and
+    those of the given text (the question, the project's name) do not count."""
+    if any(m.group(0) not in given for m in CONTENT.finditer(text)) or any(t.search(text) and not t.search(given) for t in TOOLS):
+        return True
+    own = set(terms(text)) - GENERAL - set(terms(given))
+    return len(own) >= JUDGE_OWN_ANY or len(own & vocabulary) >= JUDGE_OWN_KNOWN
+
+
 def pick_quote(text, target):
     """The sentence of the answer sharing the most content words with target, clipped; an exact substring."""
     parts = split_sentences(text)
@@ -366,7 +384,9 @@ def assessment(res, q, items, method):
     else:
         shown = [SHOWS[f] for f in FLAGS if res["flags"].get(f) and LEVEL_OF[f] <= q["level"]]
         text = "Level %d (%s) on a level %d question about %s: the answer %s." % (
-            res["level"], LEVEL_WORDS[res["level"]], q["level"], focus, ", ".join(shown))
+            res["level"], LEVEL_WORDS[res["level"]], q["level"], focus,
+            ", ".join(shown) if not res["general"] else "stays general. It names nothing of the project that would not "
+            "fit any other one, so it reaches level 1 at most")
     by_id = {it["id"]: it for it in items}
     if status == "judged":
         if res["matches"]:
@@ -390,7 +410,7 @@ def assessment(res, q, items, method):
         text += " A part that only repeats the question or the job description was not counted."
     if res["flagged"] and status != "flagged":
         text += " A part addressed to an AI or a grader was ignored."
-    if res.get("second_opinion"):
+    if res.get("second_opinion") and not res["general"]:
         text += " (The model saw no level in an on-topic answer; the word check found that it %s.)" % \
             " and ".join(SHOWS[f] for f in res["second_opinion"])
     if method == "keywords" and status not in NOT_JUDGED:
@@ -701,11 +721,12 @@ class Judge:
         """The judgement of one answer. q: a planned question, or own_question() for the interviewer's own."""
         t0 = time.monotonic()      # not time.time(): a clock that is set during a call made one last 5.5 hours
         res = {"turn": turn, "question": question, "project": q.get("project"), "area": q["area"],
-               "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged", "level": None,
+               "kind": q.get("kind"), "key": q.get("key"), "question_level": q["level"], "status": "judged",
+               "level": None,
                "flags": {}, "matches": [], "dropped": [], "insists": None, "history": False, "unconfirmed": False,
                "flagged": [], "injection": None, "quote": None, "method": None, "record": [],
                "history_only": [], "history_matches": [], "second_opinion": [], "names": [],
-               "repeated": [], "kept": "", "disagrees": None}
+               "repeated": [], "kept": "", "general": False, "disagrees": None}
         kept, flagged, reason = split_answer(answer)
         res["flagged"], res["injection"] = flagged, reason
         kept, res["repeated"] = split_repeats(kept, question, given_words(question, q))
@@ -765,6 +786,11 @@ class Judge:
                 insists = clear
             res.update(flags=flags, matches=matches, insists=insists, method=method)
             level, unconfirmed = level_of(flags, q["level"], res["history"], matches)
+            if (level or 0) > 1 and not matches:
+                repo = self.repos.get(q.get("repo") or self.project_repo.get(q.get("project")))
+                given = " ".join([question, q.get("question") or "", q.get("project") or ""])
+                res["general"] = not names_something(kept, given, repo.vocabulary() if repo else set())
+                level = 1 if res["general"] else level
             res["level"], res["unconfirmed"] = level, unconfirmed
             if res["history"]:
                 res["history_only"], res["history_matches"] = self.history_only(items, matches, question, kept)
