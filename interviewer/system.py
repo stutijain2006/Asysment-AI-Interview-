@@ -57,6 +57,7 @@ class Interviewer:
         self.plan = []              # planned questions (planner.plan), in interview order
         self.state = interview.Interview([])     # suggest / asked / record / notes state, made in start()
         self.judge = None           # judge.Judge, made at the end of start()
+        self.urls = {}              # repo name -> its link
         self.current = None         # the question being answered: a planned one or judge.own_question()
         self.brief_projects = []    # the brief's projects, for the report
         self.brief_calls = []       # the brief writer's model calls: (what, seconds, kept, dropped)
@@ -217,6 +218,10 @@ class Interviewer:
                 facts = self.forensics[repo_name]
                 cand = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"])
                 sheet = factsheet.project_facts(repo, facts, built, self.index, cand)
+                other = resume.other_account(self.resume, self.urls.get(repo_name), cand)
+                for f in sheet if other else ():
+                    if f.get("flag") == "unmatched":
+                        f.update(text=factsheet.other_account_text(other), account=other)
             elif built and built.get("evidence"):
                 sheet = [factsheet.fact("build", built["summary"], built["evidence"])]
         except Exception as exc:     # the brief must still come out
@@ -279,6 +284,10 @@ class Interviewer:
             log("resume could not be read: %s" % exc)
         self.resume_text = text
         self.resume = resume.parse(text)
+        profiles, emails = resume.pdf_links(resume_arg.get("pdf_path") if isinstance(resume_arg, dict) else None)
+        self.resume["profiles"] = sorted(set(self.resume["profiles"]) | set(profiles))
+        self.resume["emails"] = sorted(set(self.resume["emails"]) | set(emails))
+        self.urls = {r["name"]: r.get("url") for r in repos}
         found = self.resume["projects"]
         if self.resume["injection"]:
             log("resume: %d flagged injection block(s), left out" % len(self.resume["injection"]))
@@ -421,13 +430,16 @@ class Interviewer:
         for name, facts in self.forensics.items():
             cand[name] = resume.candidate_authors(facts["authors"], self.resume, self.resume["projects"]) \
                 if self.resume else []
+        other = {name: resume.other_account(self.resume, self.urls.get(name), ids) for name, ids in cand.items()} \
+            if self.resume else {}
         stop = None
         if self.mode == "ai_only" and self.state.turns:
             stop = self.state.stop_reason()
         # the brief keeps only claim, status, evidence and note; the report also needs which checks decided them
         projects = [dict(p, claims=self.claims.get(p["name"], [])) for p in self.brief_projects or self.projects]
         return {"projects": projects,
-                "repos": self.repos, "forensics": self.forensics, "builds": self.builds, "cand": cand, "fit": self.fit,
+                "repos": self.repos, "forensics": self.forensics, "builds": self.builds, "cand": cand, "other": other,
+                "fit": self.fit,
                 "job": self.job or {"requirements": []}, "turns": self.state.turns, "plan": self.plan,
                 "mode": self.mode, "follow_ups": self.state.follow_ups, "stop": stop, "brief_calls": self.brief_calls}
 

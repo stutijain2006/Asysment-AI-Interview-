@@ -18,6 +18,10 @@ turns about the project. The first rule that applies wins:
    candidate was asked about it (a claim, credit or bulk question, or an own ownership question);
    otherwise Inconclusive with the repository evidence. One signal alone never decides: many
    authors push finished code once, and credits get moved.
+   Since 2026-12-23 also **someone else's repository**: the resume names an account on the same site, the
+   repository is under a different one, and no commit matches the resume's name, email or account. Not
+   Author once the candidate was asked who wrote it (the identity question names both accounts). With a
+   commit of theirs in it (a team mate's or a club's repository) the rule does not apply.
 3. **Team repository, little of it the candidate's**: under 20% of the lines (`OWN_CONTRADICT`)
    and no claim confirmed as their part by git blame: Inconclusive.
 4. **Not asked about**: Inconclusive.

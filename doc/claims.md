@@ -47,7 +47,10 @@ than guessed. All 12 sample projects match at step 1.
 
 An author is the candidate when an email matches, a user name from a resume link matches the
 email's user part or the git name, or the full resume name is the git name (all words, any
-order). One shared first name is never enough. No match means ownership is not judged from the
+order). Since 2026-12-23 the owner of a project link counts only when the resume names that account at the
+top too, or names none on that site and the owner looks like the name: a link to someone else's repository made
+their commits the candidate's. Accounts and emails behind the words of the PDF ("GitHub" as a link) are read as
+well. One shared first name is never enough. No match means ownership is not judged from the
 history; it does not count against the candidate.
 
 ## The checks

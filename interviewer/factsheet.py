@@ -157,6 +157,12 @@ def history_fact(repo_name, facts):
     return fact("history", text, ev)
 
 
+def other_account_text(other):
+    """other: resume.other_account()."""
+    return "The repository is under the account %s, the resume names the account %s, and no commit matches the " \
+           "resume's name, email or account." % (other["owner"], " and ".join(other["own"]))
+
+
 def share_fact(repo_name, facts, cand):
     """How much of the history is the candidate's git identity."""
     authors = facts["authors"]

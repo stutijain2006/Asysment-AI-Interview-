@@ -80,11 +80,12 @@ def plural(n, word, many=None):
 
 # ---- the repository side ----
 
-def repo_signals(repo, facts, cand, claims, built):
+def repo_signals(repo, facts, cand, claims, built, other=None):
     """What the repository says about who wrote a project. facts: forensics.analyse(); cand: the candidate's
     author ids in it; claims: the brief's checked claims; built: build.analyse() or None."""
     sig = {"repo": repo, "share": None, "authors": 0, "copied": False, "copy_evidence": [], "flags": [],
            "own_contradicted": [], "other_contradicted": [], "own_supported": [], "identity": bool(cand),
+           "other_account": None, "first_commit": None,
            "bulk": [], "strong_credit": [], "weak_credit": [], "holders": [], "late_tail": [], "injection": 0,
            "build": None}
     for c in claims:
@@ -103,6 +104,8 @@ def repo_signals(repo, facts, cand, claims, built):
     sig["authors"] = len(authors)
     if cand and total:
         sig["share"] = sum(a["added"] for a in authors if a["id"] in cand) / total
+    sig["other_account"] = other
+    sig["first_commit"] = facts["commits"][0]["commit"] if facts.get("commits") else None
     sig["bulk"] = facts["bulk"]["bulk_commits"]
     removed = facts["attribution"]["removed"]
     sig["strong_credit"] = [r for r in removed if r["strength"] == "strong"]
@@ -169,7 +172,8 @@ def project_turns(turns, name):
 # ---- verdicts ----
 
 def project_verdict(project, sig, results):
-    """{verdict, why, kind, evidence} for one project. kind: copied / confirmed / thin / conflict / no_repo."""
+    """{verdict, why, kind, evidence} for one project. kind: copied / other_account / confirmed / thin /
+    conflict / no_repo."""
     # a claim or credit question asks whether the resume holds; a good answer to it is honesty, not authorship. A
     # question about what the candidate would do (how to add a requirement, what breaks with more users) can be
     # answered by anyone who read the code (AUTHOR_MAX_QUESTION_LEVEL)
@@ -205,6 +209,22 @@ def project_verdict(project, sig, results):
         elif admits:
             why += "; in turn %d the answer agrees it builds on that work" % admits[0]["turn"]
         return out("Not Author", "copied", why, ev)
+
+    if sig["other_account"]:
+        # someone else's account, and none of the commits is the candidate's: no answer about the code changes that
+        other = sig["other_account"]
+        why = "the repository is under the account %s, the resume names %s, and no commit matches the resume's name, " \
+              "email or account" % (other["owner"], " and ".join(other["own"]))
+        about = [r for r in results if r.get("kind") in ("identity", "claim", "credit", "bulk")
+                 or (r.get("kind") == "own" and r["area"] == "ownership")]
+        commits = [_commit(sig["repo"], sig["first_commit"])] if sig["first_commit"] else []
+        if not about:
+            return out("Inconclusive", "conflict", why + ", but the candidate was not asked about it", commits)
+        ev = []
+        for r in sorted(about, key=lambda r: r.get("kind") != "identity")[:2]:
+            _add(ev, [e for e in answer_evidence(r) if e["type"] == "answer"][:1])
+        _add(ev, commits)
+        return out("Not Author", "other_account", why, ev)
 
     team_low = sig["authors"] > 1 and sig["share"] is not None and sig["share"] < OWN_CONTRADICT \
         and not sig["own_supported"]
@@ -713,7 +733,8 @@ def build(ctx):
         repo = p.get("repo")
         if repo is not None and repo in ctx["forensics"]:
             sigs[p["name"]] = repo_signals(repo, ctx["forensics"][repo], ctx["cand"].get(repo, []),
-                                           p.get("claims") or [], ctx["builds"].get(repo))
+                                           p.get("claims") or [], ctx["builds"].get(repo),
+                                           (ctx.get("other") or {}).get(repo))
     verdicts = []
     for p in ctx["projects"]:
         verdicts.append((p, project_verdict(p, sigs.get(p["name"]), project_turns(ctx["turns"], p["name"]))))

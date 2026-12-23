@@ -13,10 +13,11 @@ spaces and line breaks ignored.
 """
 
 import re
+import zlib
 from datetime import date
 
 from . import injection
-from .heuristics import CLAUSE_VERBS, PROJECT_SECTIONS, SECTION_WORDS
+from .heuristics import CLAUSE_VERBS, PDF_MAX_BYTES, PDF_MAX_STREAM, PROJECT_SECTIONS, SECTION_WORDS
 
 # \uf0b7 and \uf0a7 are the Word bullets as a PDF gives them
 BULLET = re.compile(r"^\s*(?:[-*•◦○‣▪▫■□●◆◇➢➤·–—>\uf0b7\uf0a7]|\d{1,2}[.)])\s+")
@@ -79,7 +80,7 @@ def _month(text, end):
 
 def parse_dates(text):
     """'Jan 2026 - Mar 2026' -> {text, start: (2026, 1), end: (2026, 3)}. end None = ongoing."""
-    for m in DATES.finditer(text):
+    for m in DATES.finditer(URL.sub(" ", text)):      # not the year in a user name
         start = _month(m.group("a"), False)
         if not start:
             continue
@@ -350,14 +351,70 @@ def match(projects, repos):
 
 # ---- who the candidate is in git ----
 
+def account(url):
+    """(host, user) of a link to a profile or a repository, or None."""
+    parts = _url_key(url).split("/")
+    return (parts[0], parts[1]) if len(parts) >= 2 and parts[1] else None
+
+
+def pdf_links(path):
+    """(profile links, emails) behind the words of a resume PDF: "GitHub" is often a link whose address the text does
+    not have. Only links of the form host/user; empty when the file cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(PDF_MAX_BYTES)
+    except (OSError, TypeError):
+        return [], []
+    texts, left = [data], PDF_MAX_BYTES
+    for m in re.finditer(rb"stream\r?\n", data):
+        if left <= 0:
+            break
+        try:
+            texts.append(zlib.decompressobj().decompress(data[m.end():], min(left, PDF_MAX_STREAM)))
+            left -= len(texts[-1])
+        except zlib.error:      # a picture, a font, or the word "stream" inside "endstream"
+            continue
+    profiles, emails = set(), set()
+    for raw in re.findall(rb"/URI\s*\(([^()]{1,300})\)", b"\n".join(texts)):
+        link = raw.decode("latin-1").strip()
+        if link.lower().startswith("mailto:"):
+            emails.update(e.lower() for e in EMAIL.findall(link[7:]))
+        elif link.lower().startswith("http") and "?" not in link and len(_url_key(link).split("/")) == 2:
+            profiles.add(link)
+    return sorted(profiles), sorted(emails)
+
+
 def identity_keys(parsed, projects):
-    """Lower-case keys that can name the candidate in a commit: emails, user names, the name."""
+    """Lower-case keys that can name the candidate in a commit: emails, user names, the name.
+
+    The owner of a project link counts only when it can be the candidate's: a link to someone else's repository must
+    not make their commits the candidate's. With an account of the same site at the top of the resume it has to be
+    that one; without, it has to look like the name (a name in another alphabet cannot be compared, so it counts)."""
     keys = set(parsed["emails"])
-    for url in parsed["profiles"] + [u for p in projects for u in p["urls"]]:
-        parts = _url_key(url).split("/")
-        if len(parts) >= 2:
-            keys.add(parts[1])
-    return keys, _tokens(parsed["name"])
+    own = {a for a in map(account, parsed["profiles"]) if a}
+    keys |= {user for _, user in own}
+    name = _tokens(parsed["name"])
+    latin = {t for t in name if t.isascii()}
+    latin = {t for t in latin if len(t) >= 3} or latin
+    for found in filter(None, (account(u) for p in projects for u in p["urls"])):
+        host, user = found
+        if any(h == host for h, _ in own):
+            continue
+        if not latin or any(t in user for t in latin):
+            keys.add(user)
+    return keys, name
+
+
+def other_account(parsed, url, mine):
+    """{"owner", "own"} when the repository is under an account that is not the candidate's and no commit in it is
+    theirs (mine: candidate_authors()), else None. Only when the resume names an account on the same site."""
+    repo = account(url)
+    if mine or repo is None:
+        return None
+    own = sorted(user for host, user in filter(None, map(account, parsed["profiles"])) if host == repo[0])
+    if not own or repo[1] in own:
+        return None
+    return {"owner": repo[1], "own": own}
 
 
 def candidate_authors(authors, parsed, projects):

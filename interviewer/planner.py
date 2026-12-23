@@ -352,8 +352,12 @@ def flag_questions(p, hist):
             "Several people committed to %s. Which parts did you build yourself, and how was the work split?" % name,
             "the candidate's own part of a team project", share["evidence"], [share["text"]], key="team"))
     elif share and share.get("flag") == "unmatched":
+        other = share.get("account")
         out.append(question(
             "identity", name,
+            "The repository of %s is under the account %s, your resume names %s, and no commit matches your resume. "
+            "Who wrote this code, and which parts are yours?" % (name, clip(other["owner"], 40),
+                                                               clip(" and ".join(other["own"]), 60)) if other else
             "No commit in %s matches the name or email on the resume. Under which name or email did you "
             "commit, and which parts did you write?" % name,
             "who made the commits", share["evidence"], key="identity"))

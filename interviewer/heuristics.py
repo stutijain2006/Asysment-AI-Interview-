@@ -953,7 +953,15 @@ HEURISTICS = [
 # (strong attribution) together with a bulk import or a licence held by someone who is none of the authors. Any one
 # of them alone is a question for the interview, never a verdict: many authors push finished code once, and
 # credits get moved. Asymmetric on purpose: a false accusation costs more than a missed copy.
-NOT_AUTHOR_RULE = "strong removed credit, plus a bulk commit or a licence holder who is none of the authors"
+NOT_AUTHOR_RULE = "strong removed credit, plus a bulk commit or a licence holder who is none of the authors; or a " \
+                  "repository under another account with no commit of the candidate"
+# 2026-12-23, after the first interviews with real people (doc/real_interviews.md): someone who puts another person's
+# repository on their resume can answer well about it with an AI tool. Three things must hold together: the resume
+# names an account on the same site, the repository is under a different one, and no commit matches the resume's
+# name, email or account. Each alone happens to honest people (a team mate's repository, a second email).
+# how much of a resume PDF is read for the links behind its words, and how much one compressed part may hold
+PDF_MAX_BYTES = 20_000_000
+PDF_MAX_STREAM = 2_000_000
 # Author needs the interview to confirm the repository: at least this many confirmed answers about the project
 # (level >= AREA_CLEAR_MIN_LEVEL, not held back as unconfirmed, not insisting on what the repository does not
 # show). With no git identity for the candidate, one of them must be a history question (fix, revert, decision,
@@ -1118,7 +1126,7 @@ SOURCES = {
                     "%d empty answers, as set), and in those with answers every project with a repository was asked "
                     "about; the values were not changed." % NO_ANSWER_STOP,
     "project_verdict": "Rule written for this system. The cost of a false accusation is higher than a missed copy "
-                       "(the task's scoring), so Not Author needs two independent repository signals. The history "
+                       "(the task's scoring), so Not Author needs independent repository signals together. The history "
                        "rule for Author was added on day 17 from the assisted persona (doc/personas.md).",
     "overall_verdict": "Rule written for this system: the verdict answers 'did the candidate build what they claim?'",
     "skill_level": "Rule written for this system from the task's skill scale.",

@@ -5,7 +5,9 @@
 
 import os
 import sys
+import tempfile
 import unittest
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -211,6 +213,54 @@ class IdentityTest(unittest.TestCase):
         parsed = {"name": "Asha Rao", "emails": [], "profiles": []}
         authors = [self.author("a1", "Asha Menon", "am@x.example")]
         self.assertEqual(resume.candidate_authors(authors, parsed, []), [])
+
+
+class AccountTest(unittest.TestCase):
+    """2026-12-23: a link to someone else's repository made their commits the candidate's."""
+
+    THEIRS = "https://forge.example/other-dev/board-app"
+    AUTHORS = [{"id": "a1", "emails": ["other@mail.example"], "names": ["other-dev"]}]
+
+    def parsed(self, link=THEIRS, head="https://forge.example/asha-r"):
+        return resume.parse(RESUME.replace("https://forge.example/asha-r/board-app", link)
+                            .replace("| https://forge.example/asha-r\n", "| %s\n" % head))
+
+    def test_a_link_to_another_account_is_not_the_candidate(self):
+        p = self.parsed()
+        self.assertEqual(p["projects"][0]["urls"], [self.THEIRS])
+        self.assertEqual(resume.candidate_authors(self.AUTHORS, p, p["projects"]), [])
+        self.assertEqual(resume.other_account(p, self.THEIRS, []), {"owner": "other-dev", "own": ["asha-r"]})
+
+    def test_a_year_in_a_link_is_no_date(self):
+        p = resume.parse("PROJECTS\n- Board App - tasks   https://forge.example/asha2006/board-app\n  - Built a board.\n")
+        self.assertIsNone(p["projects"][0]["dates"])
+
+    def test_no_other_account(self):
+        p = self.parsed()
+        self.assertIsNone(resume.other_account(p, self.THEIRS, ["a1"]))                    # a commit is theirs
+        self.assertIsNone(resume.other_account(p, "https://forge.example/Asha-R/x.git", []))   # their own account
+        self.assertIsNone(resume.other_account(p, "https://elsewhere.example/other-dev/x", []))    # another site
+        self.assertIsNone(resume.other_account(p, None, []))
+        self.assertIsNone(resume.other_account(self.parsed(head="Pune"), self.THEIRS, []))      # no account named
+
+    def test_without_a_profile_the_link_has_to_look_like_the_name(self):
+        p = self.parsed(head="Pune")
+        self.assertNotIn("other-dev", resume.identity_keys(p, p["projects"])[0])
+        p = self.parsed("https://forge.example/asharao9/board-app", head="Pune")
+        self.assertIn("asharao9", resume.identity_keys(p, p["projects"])[0])
+        p["name"] = "\u041e\u043b\u044c\u0433\u0430 \u041a\u0438\u043c"        # cannot be compared, so it counts
+        self.assertIn("asharao9", resume.identity_keys(p, p["projects"])[0])
+
+    def test_links_behind_the_words_of_a_pdf(self):
+        links = b"/URI (https://github.com/asha-r) /URI (mailto:Asha@mail.example) /URI (https://github.com/x/board) " \
+                b"/URI (https://www.linkedin.com/in/asha/)"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.pdf")
+            with open(path, "wb") as f:
+                f.write(b"%PDF-1.5\nstream\nnot compressed\nendstream\nstream\r\n" + zlib.compress(links) + b"\nendstream")
+            self.assertEqual(resume.pdf_links(path), (["https://github.com/asha-r"], ["asha@mail.example"]))
+        self.assertEqual(resume.pdf_links("/nowhere.pdf"), ([], []))
+        self.assertEqual(resume.pdf_links(None), ([], []))
 
 
 if __name__ == "__main__":

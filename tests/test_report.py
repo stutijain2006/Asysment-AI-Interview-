@@ -76,6 +76,19 @@ class ProjectVerdictTest(unittest.TestCase):
         self.assertEqual(v["verdict"], "Author")
         self.assertEqual(v["evidence"][0]["type"], "answer")
 
+    def test_repository_of_another_account(self):
+        # 2026-12-23: good answers about someone else's repository are not authorship
+        s = sig(cand=[])
+        s.update(other_account={"owner": "other-dev", "own": ["asha-r"]}, first_commit=SHA)
+        good = [turn(1, 2, kind="how"), turn(2, 2, kind="identity", area="ownership")]
+        v = self.verdict(s, good)
+        self.assertEqual((v["verdict"], v["kind"]), ("Not Author", "other_account"))
+        self.assertIn("other-dev", v["why"])
+        self.assertEqual([e["type"] for e in v["evidence"]], ["answer", "commit"])
+        self.assertEqual(self.verdict(s, good[:1])["verdict"], "Inconclusive")      # not asked about it yet
+        s["other_account"] = None           # another name in git alone: people have a second email
+        self.assertEqual(self.verdict(s, good)["verdict"], "Inconclusive")
+
     def test_not_reached_is_thin(self):
         v = self.verdict(sig(), [])
         self.assertEqual((v["verdict"], v["kind"]), ("Inconclusive", "thin"))
