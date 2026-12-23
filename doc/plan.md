@@ -19,7 +19,7 @@ how a bug was found, or what the project looked like before a bulk commit.
 | kind | area | level | built from | question |
 | --- | --- | --- | --- | --- |
 | what | understanding | 1 | README / code facts | what the project does and who would use it |
-| how | understanding | 2 | longest function (8+ lines) in the 3 largest code files; in a team repo only one where the candidate wrote 50%+ of the lines (blame) | walk me through how X in file works |
+| how | understanding | 2 | longest function (8+ lines) in the 3 largest code files; in a team repo only one where the candidate wrote 50%+ of the lines (blame) | walk me through how X in file works; code without functions: through the longest file from top to bottom |
 | fix | understanding | 2 | the candidate's bug-fix commits | how did you notice this bug, what caused it |
 | build_error | understanding | 2 | failed build, code or environment cause | what causes it, how would you fix it |
 | missing_file | ownership | 2 | failed build, packaging cause | what is in the missing file, how would you fix the build |
