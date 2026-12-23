@@ -125,6 +125,22 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(how["evidence"], [{"type": "code", "repo": "r", "path": "store.py",
                                             "start_line": 2, "end_line": 13}])
 
+    def test_how_question_for_a_script_without_functions(self):
+        # the first real repository: 59 lines from top to bottom, no function, so no question about how it works
+        repo = Repo()
+        self.addCleanup(repo.close)
+        repo.write("detect+save.py", "import os\n" + "".join("x%d = os.getpid() + %d\n" % (i, i) for i in range(12)))
+        repo.commit("add the script", *ASHA, T0)
+        facts = forensics.analyse(repo.path, "s")
+        r = claims.Repo(repo.path, "s", facts)
+        index = codeindex.Index([r])
+        p = {"name": "Script", "repo_obj": r}
+        how = planner.how_question(p, index, planner.History(r, facts, [a["id"] for a in facts["authors"]]))
+        self.assertIn("walk me through detect+save.py from top to bottom", how["question"])
+        self.assertTrue(planner.confirms(how))
+        self.assertEqual(how["evidence"], [{"type": "code", "repo": "s", "path": "detect+save.py",
+                                            "start_line": 1, "end_line": 13}])
+
     def test_plan(self):
         chosen, bank = planner.plan([self.project()], self.index, JOB)
         self.assertLessEqual(len(chosen), PLAN_QUESTIONS)

@@ -136,3 +136,18 @@ vague ("the old way was wrong and caused problems, so this is safer"). The same 
 before; own candidates 40 of 40, rank eval 14 of 14, report eval 30 of 30, AI-only eval 24 of 24, echo eval 296 of 296, bias swap 250 of 250,
 persona eval 488 of 495 (T4 replay 492). The 30 runs through the image with the new code (no GPU, word matching): all valid, `start` at
 most 2.3 s; ranking 03, 01, 06, 02, 04, 05 as before. Not run: the fix with a GPU, and the image on a T4.
+
+## 2026-12-23: real resumes, and answers that fit any project
+
+Changed: the resume reader (doc/claims.md, "Resume"), general answers get level 1 at most (doc/judge.md), a "how does it work" question for code
+without functions (doc/plan.md). New: `scripts/vague_eval.py`, `scripts/make_candidate.py`.
+
+- Without a GPU: unit tests 323 (1 skipped); own candidates 40 of 40, rank 14 of 14, report 30 of 30, AI-only 24 of 24, echo 296 of 296, nothing
+  1,628 of 1,656 (word matching), bias swap 250 of 250, judge 22 of 23 (word matching) and 23 of 23 (T4 replays), personas 488 (word matching)
+  and 492 (T4 replay) of 495. The plans of the 12 test candidates are the same as before.
+- The image was built again, 30 runs through it without a GPU: all valid, `start` at most 1.6 s, every project verdict of the six ranking runs as before.
+- The ranking of the samples changed: 03, 01, 06, **04, 02**, 05 (before, also with word matching: 02 above 04). The scripted answers of 02 to two job
+  questions are the two general sentences; they gave 4 and 4, now 1 and 1. 02 goes from 1.4 to 0.5 points, 04 from 1.3 to 0.7.
+- First real repository (a 59-line script and a notebook, 5 commits on one day): with the model on the CPU and answers written from the code, levels 1, 2,
+  2, 2, 2 and 3 on six turns. Notebooks are not read as code, so claims about the training stay "unverifiable".
+- Not run: any of this with the model on a GPU. Levels in the T4 tables above are from before this change.

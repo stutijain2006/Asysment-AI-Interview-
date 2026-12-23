@@ -274,7 +274,7 @@ def how_question(p, index, hist):
             if best is None or key < best[0]:
                 best = (key, f, s)
     if best is None:
-        return None
+        return script_question(p, files, hist, team)
     _, f, s = best
     return question(
         "how", p["name"],
@@ -282,6 +282,27 @@ def how_question(p, index, hist):
         "comes out." % (p["name"], s["name"], f),
         "how %s in %s works" % (s["name"], f),
         [ev_code(repo.name, f, s["start"], s["end"])], key="how:%s:%s" % (f, s["name"]))
+
+
+def script_question(p, files, hist, team):
+    """The same question for code without functions (a script that runs from top to bottom): about its longest file.
+    Without it such a project had no question whose answer shows how the code works."""
+    repo = p["repo_obj"]
+    for n, f in files:
+        if n < HOW_MIN_LINES:
+            continue
+        if team and hist.mine:
+            try:
+                owners = repo.blame(f)
+            except gitrepo.GitError:
+                continue
+            if sum(1 for c in owners if c in hist.mine) < 0.5 * len(owners):
+                continue
+        return question(
+            "how", p["name"],
+            "In %s, walk me through %s from top to bottom: what goes in, what happens step by step, and what comes "
+            "out." % (p["name"], f), "how %s works" % f, [ev_code(repo.name, f, 1, n)], key="how:%s" % f)
+    return None
 
 
 def flag_questions(p, hist):
