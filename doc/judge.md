@@ -300,4 +300,21 @@ says yes to everything and matches nothing, 8 of the 116 written author answers 
   check go over all, slow. also lost in restart ...").
 - `own_eval.py` and `ai_only_eval.py` each lost one check at first. Their "genuine" stand-in said "It is the hard part of ecd5b4d and I
   wrote the main part of it" where the record is empty, and marks-report was Author on that. It now names what is in the code.
-- Not run: the rule with the model on a GPU.
+- Not run: the persona and judge evals with this rule and the model on a GPU. The first real interview ran with it on a T4 (below).
+
+## 2026-12-23: the word check needs "how" before it gives a reason or a change
+
+First real interview (a real author typing, model on a Colab T4, 8 questions, all judged by the model, record() 1.6 s at most). The verdict was Author, which
+is right. In 3 of the 8 answers the model said on topic and no to everything, and the word check filled the gap. Two of those were too high:
+
+| answer | word check | before | now |
+| --- | --- | --- | --- |
+| "I will add function to python script which will test the current pictures ..." | what, extend ("add") | 4 | 1 |
+| "... the modek will become very slow and to fix that I will use better processor ..." | what, why ("slow") | 3 | 1 |
+
+Now "why" and "extend" from the word check count only when it also finds "how" (4 words of the code or the record beyond the question's).
+Short answers with real content keep their level: replay of the T4 persona run 492 of 495 with every level the same, judge eval 23 of 23.
+Playing the real interview again with the replies of the model from its log: Author as before, the other 6 levels the same.
+
+Seen and not changed: the same text, given to "walk me through the file" and again to its follow-up, got level 1 and then 2 from the model. It
+describes the steps, so 2 is right. The verdict Author rests on that second answer alone, so it was close to Inconclusive.

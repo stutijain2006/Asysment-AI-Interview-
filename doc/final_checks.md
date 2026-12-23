@@ -150,4 +150,6 @@ without functions (doc/plan.md). New: `scripts/vague_eval.py`, `scripts/make_can
   questions are the two general sentences; they gave 4 and 4, now 1 and 1. 02 goes from 1.4 to 0.5 points, 04 from 1.3 to 0.7.
 - First real repository (a 59-line script and a notebook, 5 commits on one day): with the model on the CPU and answers written from the code, levels 1, 2,
   2, 2, 2 and 3 on six turns. Notebooks are not read as code, so claims about the training stay "unverifiable".
-- Not run: any of this with the model on a GPU. Levels in the T4 tables above are from before this change.
+- First real interview on a Colab T4 (the author of that repository, typing): valid, `start` 7.2 s, record() at most 1.6 s, verdict Author. Two levels came out
+  too high from the word check, fixed the same day (doc/judge.md); after the fix all checks above give the same numbers (328 unit tests, 1 skipped).
+- Not run: the evals of this list with the model on a GPU. Levels in the T4 tables above are from before this change.

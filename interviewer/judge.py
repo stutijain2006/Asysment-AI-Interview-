@@ -779,6 +779,8 @@ class Judge:
                 repo_name = q.get("repo") or self.project_repo.get(q.get("project"))
                 kw = self.ask_keywords(question, items, code, kept, self.vocabulary(repo_name, question, kept),
                                        how_words=JUDGE_SECOND_HOW_WORDS)[0]
+                if not kw["how"]:      # one word such as "add" or "slow" is no reason and no plan on its own
+                    kw = dict(kw, why=False, extend=False)
                 res["second_opinion"] = [f for f in FLAGS if kw[f] and not flags[f] and LEVEL_OF[f] <= q["level"]] \
                     if kw["on_topic"] else []
                 flags = dict(flags, **{f: True for f in res["second_opinion"]})

@@ -650,7 +650,8 @@ JUDGE_KEYWORD_MIN = 2
 # Then the keyword judge fills in what the model left empty, never more: it must find the answer on topic too,
 # and "how" needs this many words of the code or the record that the question does not already have. With 4 of
 # any words the reader's "core.hpp is some core header file with common code" got "how" from the question's own
-# words and the same level as the author. Only for the model: the keyword judge's levels are its own anyway.
+# words and the same level as the author. "why" and "extend" need that "how" too: in the first real interview (2026-12-23)
+# "I will add function to python script which will test the current pictures" got level 4 from "add". Only for the model: the keyword judge's levels are its own anyway.
 JUDGE_SECOND_HOW_WORDS = 4
 # keyword judge: words that give a reason, and words that propose a change. Day 17: short answers in note form
 # leave out "because" and "would" ("float problem. now int paise", "move to postgres and index search"), so the
@@ -885,7 +886,7 @@ HEURISTICS = [
             "words in the answer decide that instead (\"not done yet\", \"by Keerthana\", \"all of it is mine\"), "
             "and it is reported, never turned into a level. When the model calls an answer on topic but says no "
             "to what, how and why, the word check fills that in (\"how\" needs %d words of the code or record "
-            "that the question does not have): short and broken answers lost their level that way. The level "
+            "that the question does not have, and a reason or a change counts only with it): short and broken answers lost their level that way. The level "
             "is the highest of these, never above the level of the question that was asked. For a question "
             "about a commit whose message gives the author's reason, an answer that matches none of it is "
             "held one level below the question and marked unconfirmed: someone who only read the final code "

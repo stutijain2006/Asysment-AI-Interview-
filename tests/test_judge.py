@@ -345,6 +345,15 @@ class JudgeTest(unittest.TestCase):
         res = j.judge(2, q["question"], q, "find in the store is a function of the store class.")
         self.assertEqual((res["level"], res["second_opinion"]), (1, ["what"]))
 
+    def test_second_opinion_needs_how_for_a_reason_or_a_change(self):
+        # 2026-12-23, first real interview: "I will add function to python script ..." got level 4 from the word "add"
+        q = dict(self.how_q(), kind="extend", level=4)
+        j, _ = self.make(flags())
+        res = j.judge(1, q["question"], q, "I will add a check to find in the store, because it is slow.")
+        self.assertEqual((res["level"], res["second_opinion"]), (1, ["what"]))
+        res = j.judge(2, q["question"], q, "class store, def find, self and word in. i would add dict, return word.")
+        self.assertEqual((res["level"], res["second_opinion"]), (4, ["what", "how", "extend"]))
+
     def test_code_names_the_answer_used(self):
         # issue 4: a follow-up can ask about what the answer named. Files of the repo and names written as code
         # that the code has; plain words ("store", "find") and names the code does not have are not taken
