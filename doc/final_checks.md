@@ -152,4 +152,8 @@ without functions (doc/plan.md). New: `scripts/vague_eval.py`, `scripts/make_can
   2, 2, 2 and 3 on six turns. Notebooks are not read as code, so claims about the training stay "unverifiable".
 - First real interview on a Colab T4 (the author of that repository, typing): valid, `start` 7.2 s, record() at most 1.6 s, verdict Author. Two levels came out
   too high from the word check, fixed the same day (doc/judge.md); after the fix all checks above give the same numbers (328 unit tests, 1 skipped).
+- Two more real interviews on the T4 (a friend in the author's place, once guessing and once with the code and an AI tool): both Author, which is
+  wrong. Why, and what happens with the friend's own name on the resume: doc/real_interviews.md. New rule: a repository under another
+  account than the resume's, with no commit of the candidate, is Not Author (doc/report.md, rule 2). All checks above give the same numbers with
+  it (334 unit tests, 1 skipped). Not run: the new rule on a GPU; it does not use the model.
 - Not run: the evals of this list with the model on a GPU. Levels in the T4 tables above are from before this change.

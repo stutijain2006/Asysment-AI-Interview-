@@ -24,6 +24,7 @@ it was tested and what the measurements were. Every threshold named here is also
 | [latency.md](latency.md) | time and memory on CPU and T4; what day 18 changed (day 18) |
 | [scout.md](scout.md) | the bonus: vague JD check and candidate search on GitHub (day 19) |
 | [final_checks.md](final_checks.md) | a clean clone, the Docker build and full runs through the image (day 20), the image on a GPU (2026-12-22) |
+| [real_interviews.md](real_interviews.md) | three interviews with real people: two false Authors, why, and the same answers under another name (2026-12-23) |
 | [web.md](web.md) | the web page to run and watch interviews (2026-12-16) |
 
 `docs/` (with an s) is the starter kit's protocol and format reference, not ours.
